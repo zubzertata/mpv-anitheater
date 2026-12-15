@@ -6,6 +6,11 @@
 
 local mp = require "mp"
 
+if mp.get_property("platform") == "darwin" then
+    pcall(mp.set_property, "macos-title-bar-appearance", "darkAqua")
+    return
+end
+
 local is_windows = package.config:sub(1, 1) == "\\"
 if not is_windows then return end
 

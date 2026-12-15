@@ -430,7 +430,7 @@ local function get_eq_filter(bands)
         local g = math.floor((bands[i] or 0) + 0.5)
         table.insert(parts, string.format("equalizer=f=%d:t=q:w=1:g=%d", f, g))
     end
-    return "lavfi=[" .. table.concat(parts, ",") .. "]"
+    return table.concat(parts, ",")
 end
 
 -- Determine target surround output layout based on selected channel mode
@@ -441,6 +441,8 @@ local function get_surround_layout()
     end
     return "stereo"
 end
+
+local bs2b_available = true
 
 -- ── Unified Audio Chain Application ──────────────────────────────────────────
 local function apply_audio_chain()
@@ -462,40 +464,17 @@ local function apply_audio_chain()
     -- Handle Hardware Bitstream Passthrough mode
     if a_mode == "passthrough" then
         mp.set_property("af", "")
-        mp.set_property("audio-spdif", "ac3,eac3,dts-hd,truehd")
+        mp.set_property("audio-spdif", "ac3,eac3,dts,dts-hd,truehd")
+        mp.set_property("audio-exclusive", "yes")
         mp.set_property("audio-channels", "auto")
         return
     else
         mp.set_property("audio-spdif", "")
+        mp.set_property("audio-exclusive", "no")
         mp.set_property("audio-channels", ch_mode)
     end
 
-    local filters = {}
     local sur_out = get_surround_layout()
-
-    if a_mode == "dolby_atmos" then
-        if sur_out == "stereo" then
-            table.insert(filters, "lavfi=[dialoguenhance=original=1.0:enhance=1.4:voice=2.5,virtualbass=cutoff=160:strength=2.2,aresample=lfe_mix_level=0.707,surround=chl_out=stereo:angle=120:focus=0.35]")
-        else
-            table.insert(filters, string.format("lavfi=[surround=chl_out=%s:angle=120:focus=0.35:lfe=1]", sur_out))
-        end
-    elseif a_mode == "dolby_voice" then
-        table.insert(filters, string.format("lavfi=[dialoguenhance=original=1.0:enhance=2.2:voice=4.0,surround=chl_out=%s:angle=90:focus=0.6]", sur_out))
-    elseif a_mode == "dts_x" then
-        table.insert(filters, "lavfi=[aformat=channel_layouts=stereo,haas=middle_phase=1:side_gain=1.35:left_delay=2.1:right_delay=2.45,virtualbass=cutoff=150:strength=2.0,aresample=lfe_mix_level=0.707,aexciter=amount=1.2:drive=2.0:freq=6000]")
-    elseif a_mode == "spatial" then
-        table.insert(filters, "lavfi=[aformat=channel_layouts=stereo,bs2b=fcut=700:feed=50,bass=g=2:f=90]")
-    elseif a_mode == "music_wide" then
-        table.insert(filters, "lavfi=[aformat=channel_layouts=stereo,extrastereo=m=1.65,crystalizer=i=1.2]")
-    elseif a_mode == "night" then
-        table.insert(filters, "lavfi=[dynaudnorm=f=150:g=15:p=0.92:m=12]")
-    end
-
-    -- If user explicitly requested upmixing/downmixing to a specific layout in Direct mode
-    if a_mode == "normal" and (ch_mode == "5.1" or ch_mode == "7.1" or ch_mode == "4.0" or ch_mode == "2.1") then
-        table.insert(filters, string.format("lavfi=[surround=chl_out=%s:lfe=1]", ch_mode))
-    end
-
     local bands
     if config.eq_profile == "custom" then
         bands = get_custom_bands()
@@ -505,29 +484,69 @@ local function apply_audio_chain()
         bands = {0, 0, 0, 0, 0, 0}
     end
 
-    local eq_str = get_eq_filter(bands)
-    if eq_str then
-        table.insert(filters, eq_str)
+    local function build_combined_af(allow_bs2b)
+        local parts = {}
+
+        if a_mode == "dolby_atmos" then
+            if sur_out == "stereo" then
+                table.insert(parts, "dialoguenhance=original=1.0:enhance=1.4:voice=2.5,virtualbass=cutoff=160:strength=2.2,aresample=lfe_mix_level=0.707,surround=chl_out=stereo:angle=120:focus=0.35")
+            else
+                table.insert(parts, string.format("surround=chl_out=%s:angle=120:focus=0.35:lfe=1", sur_out))
+            end
+        elseif a_mode == "dolby_voice" then
+            table.insert(parts, string.format("dialoguenhance=original=1.0:enhance=2.2:voice=4.0,surround=chl_out=%s:angle=90:focus=0.6", sur_out))
+        elseif a_mode == "dts_x" then
+            table.insert(parts, "aformat=channel_layouts=stereo,haas=middle_phase=1:side_gain=1.35:left_delay=2.1:right_delay=2.45,virtualbass=cutoff=150:strength=2.0,aresample=lfe_mix_level=0.707,aexciter=amount=1.2:drive=2.0:freq=6000")
+        elseif a_mode == "spatial" then
+            if allow_bs2b then
+                table.insert(parts, "aformat=channel_layouts=stereo,bs2b=fcut=700:feed=50,bass=g=2:f=90")
+            else
+                table.insert(parts, "aformat=channel_layouts=stereo,extrastereo=m=1.15,bass=g=2:f=90")
+            end
+        elseif a_mode == "music_wide" then
+            table.insert(parts, "aformat=channel_layouts=stereo,extrastereo=m=1.65,crystalizer=i=1.2")
+        elseif a_mode == "night" then
+            table.insert(parts, "dynaudnorm=f=150:g=15:p=0.92:m=12")
+        end
+
+        -- If user explicitly requested upmixing/downmixing to a specific layout in Direct mode
+        if a_mode == "normal" and (ch_mode == "5.1" or ch_mode == "7.1" or ch_mode == "4.0" or ch_mode == "2.1") then
+            table.insert(parts, string.format("surround=chl_out=%s:lfe=1", ch_mode))
+        end
+
+        local eq_str = get_eq_filter(bands)
+        if eq_str then
+            table.insert(parts, eq_str)
+        end
+
+        -- Volume Boost processing (Anti-clipping limiter)
+        if v_boost == "soft" then
+            table.insert(parts, "volume=volume=4dB,alimiter=limit=0.98")
+        elseif v_boost == "medium" then
+            table.insert(parts, "volume=volume=8dB,alimiter=limit=0.98")
+        elseif v_boost == "high" then
+            table.insert(parts, "volume=volume=12dB,alimiter=limit=0.98")
+        elseif v_boost == "auto" and a_mode ~= "night" then
+            table.insert(parts, "dynaudnorm=f=150:g=15:p=0.92:m=12")
+        end
+
+        -- Enforce mono downmix if mono channel mode is selected
+        if ch_mode == "mono" then
+            table.insert(parts, "aformat=channel_layouts=mono")
+        end
+
+        if #parts == 0 then return "" end
+        return "lavfi=[" .. table.concat(parts, ",") .. "]"
     end
 
-    -- Volume Boost processing (Anti-clipping limiter)
-    if v_boost == "soft" then
-        table.insert(filters, "lavfi=[volume=volume=4dB,alimiter=limit=0.98]")
-    elseif v_boost == "medium" then
-        table.insert(filters, "lavfi=[volume=volume=8dB,alimiter=limit=0.98]")
-    elseif v_boost == "high" then
-        table.insert(filters, "lavfi=[volume=volume=12dB,alimiter=limit=0.98]")
-    elseif v_boost == "auto" and a_mode ~= "night" then
-        table.insert(filters, "lavfi=[dynaudnorm=f=150:g=15:p=0.92:m=12]")
+    local combined = build_combined_af(bs2b_available)
+    local ok = mp.set_property("af", combined)
+    if not ok and a_mode == "spatial" and bs2b_available then
+        bs2b_available = false
+        msg.warn("libbs2b not available in this FFmpeg build, using native crossfeed fallback")
+        combined = build_combined_af(false)
+        mp.set_property("af", combined)
     end
-
-    -- Enforce mono downmix if mono channel mode is selected
-    if ch_mode == "mono" then
-        table.insert(filters, "lavfi=[aformat=channel_layouts=mono]")
-    end
-
-    local combined = table.concat(filters, ",")
-    mp.set_property("af", combined)
 end
 
 function M.apply_audio_profile(mode, notify)

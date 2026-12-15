@@ -8,10 +8,18 @@ local M = {}
 
 -- ─── Helpers ──────────────────────────────────────────────────────────────────
 
+local function resolve_cache_base()
+    local env_dir = os.getenv("MPV_ANITHEATER_CACHE_DIR")
+    if env_dir and env_dir ~= "" then return env_dir end
+    local cache_dir = mp.command_native({"expand-path", "~~cache/"})
+    if cache_dir and cache_dir ~= "" then return cache_dir end
+    return mp.command_native({"expand-path", "~~/cache"})
+end
+
 local cached_cache_dir = nil
 local function get_cache_dir()
     if cached_cache_dir then return cached_cache_dir end
-    local dir = mp.command_native({"expand-path", "~~/cache/traduccion"})
+    local dir = utils.join_path(resolve_cache_base(), "traduccion")
     local info = utils.file_info(dir)
     if not info or not info.is_dir then
         local is_windows = package.config:sub(1, 1) == "\\"
@@ -37,6 +45,7 @@ local function get_cache_dir()
     cached_cache_dir = dir
     return dir
 end
+M.get_cache_dir = get_cache_dir
 
 local function escape_lua_pattern(s)
     return (s:gsub("([%^%$%(%)%%%.%[%]%*%+%-%?])", "%%%1"))
@@ -57,6 +66,11 @@ local function get_ffmpeg_path()
         table.insert(candidates, utils.join_path(script_dir, "../../" .. exe_name))
         table.insert(candidates, utils.join_path(script_dir, "../../../" .. exe_name))
     end
+    if not is_windows then
+        table.insert(candidates, "/usr/bin/ffmpeg")
+        table.insert(candidates, "/usr/local/bin/ffmpeg")
+        table.insert(candidates, "/opt/homebrew/bin/ffmpeg")
+    end
     for _, path in ipairs(candidates) do
         if path and path ~= "" then
             local f = io.open(path, "rb")
@@ -73,32 +87,47 @@ end
 
 local cached_has_ffmpeg = nil
 local function has_ffmpeg()
-    if cached_has_ffmpeg ~= nil then return cached_has_ffmpeg end
+    if cached_has_ffmpeg == true then return true end
     local res = mp.command_native({
         name = "subprocess",
         playback_only = false,
         args = {get_ffmpeg_path(), "-version"},
         capture_stdout = true
     })
-    cached_has_ffmpeg = (res and res.status == 0) or false
-    return cached_has_ffmpeg
+    if res and res.status == 0 then
+        cached_has_ffmpeg = true
+        return true
+    end
+    cached_ffmpeg_path = nil
+    return false
 end
 
-local function extract_subtitle(video_path, ff_index, out_path)
+local bitmap_codecs = {
+    hdmv_pgs_subtitle = true,
+    dvd_subtitle      = true,
+    dvb_subtitle      = true,
+    xsub              = true,
+    pgssub            = true,
+    vobsub            = true,
+}
+
+local function extract_subtitle_async(video_path, ff_index, out_path, on_done)
     msg.info("Extracting subtitle stream ff-index=" .. ff_index .. " to " .. out_path)
-    local res = mp.command_native({
+    mp.command_native_async({
         name = "subprocess",
         playback_only = false,
         args = {get_ffmpeg_path(), "-y", "-hide_banner", "-loglevel", "error",
                 "-i", video_path, "-map", "0:" .. ff_index, out_path},
         capture_stdout = true,
         capture_stderr = true,
-    })
-    if not res or res.status ~= 0 then
-        msg.error("FFmpeg failed: " .. (res and res.stderr or "unknown error"))
-        return false
-    end
-    return true
+    }, function(success, res, err)
+        if not success or not res or res.status ~= 0 then
+            msg.error("FFmpeg failed: " .. tostring((res and res.stderr) or err or "unknown error"))
+            on_done(false)
+            return
+        end
+        on_done(true)
+    end)
 end
 
 local function is_valid_sub_file(path)
@@ -115,15 +144,25 @@ end
 
 -- ─── Main translation entry-point ─────────────────────────────────────────────
 
-function M.start_translation(track, target_lang, callback, session_id, save_subtitles, on_progress)
+function M.start_translation(track, target_lang, callback, session_id, save_subtitles, on_progress, force_retranslate)
     if not track then callback(false); return end
+
+    if not track.external and track.codec and bitmap_codecs[track.codec:lower()] then
+        msg.warn("Skipping bitmap subtitle track " .. tostring(track.id) .. " (codec=" .. tostring(track.codec) .. ")")
+        mp.commandv("script-message-to", "uosc", "dynamic-island-message",
+            "⚠️ Subtítulo de imagen (" .. tostring(track.codec) .. "): no traducible como texto", "4")
+        callback(false)
+        return
+    end
 
     local video_path = mp.get_property("path")
     if not video_path then callback(false); return end
 
     -- Resolve video directory (handle relative paths)
     local video_dir, video_name = utils.split_path(video_path)
-    if not video_path:match("^%a+://") and not video_path:match("^\\\\") then
+    local is_relative = not video_path:match("^%a+://") and not video_path:match("^\\\\")
+        and not video_path:match("^%a:[/\\]") and not video_path:match("^/")
+    if is_relative then
         local wd = mp.get_property("working-directory")
         if wd and video_dir ~= "" then
             video_dir = utils.join_path(wd, video_dir)
@@ -136,137 +175,172 @@ function M.start_translation(track, target_lang, callback, session_id, save_subt
     local is_network = video_path:find("^https?://") ~= nil
 
     local cache_dir = get_cache_dir()
-
-    -- ── Output path: Standard ISO naming <video_base>.<target_lang>.ass ─────────
-    local out_name = video_base .. "." .. target_lang .. ".ass"
     local save_to_disk = (save_subtitles ~= false)
 
-    local target_disk_path = nil
-    if save_to_disk and not is_network and video_dir and video_dir ~= "" then
-        target_disk_path = utils.join_path(video_dir, out_name)
-    end
-    local target_cache_path = utils.join_path(cache_dir, out_name)
+    if not force_retranslate then
+        -- Check if valid translated subtitle ALREADY exists on disk next to video (.ass or .srt)
+        if save_to_disk and not is_network and video_dir and video_dir ~= "" then
+            for _, ext in ipairs({"ass", "srt"}) do
+                local disk_candidate = utils.join_path(video_dir, video_base .. "." .. target_lang .. "." .. ext)
+                if is_valid_sub_file(disk_candidate) then
+                    msg.info("Translated subtitle already exists next to video: " .. disk_candidate)
+                    callback(true, disk_candidate)
+                    return
+                end
+            end
+        end
 
-    -- Check if valid translated subtitle ALREADY exists on disk next to video
-    if target_disk_path and is_valid_sub_file(target_disk_path) then
-        msg.info("Translated subtitle already exists next to video: " .. target_disk_path)
-        callback(true, target_disk_path)
-        return
-    end
+        -- Check if valid translated subtitle ALREADY exists in cache (.ass or .srt)
+        for _, ext in ipairs({"ass", "srt"}) do
+            local cache_candidate = utils.join_path(cache_dir, video_base .. "." .. target_lang .. "." .. ext)
+            if is_valid_sub_file(cache_candidate) then
+                msg.info("Translated subtitle already exists in cache: " .. cache_candidate)
+                callback(true, cache_candidate)
+                return
+            end
+        end
 
-    -- Check if valid translated subtitle ALREADY exists in cache
-    if is_valid_sub_file(target_cache_path) then
-        msg.info("Translated subtitle already exists in cache: " .. target_cache_path)
-        callback(true, target_cache_path)
-        return
-    end
-
-    -- Check legacy patterns (e.g. video_base_ja-es.ass or video_base_un-es.ass) with escaped metacharacters
-    local safe_base = escape_lua_pattern(video_base)
-    local safe_lang = escape_lua_pattern(target_lang)
-    local legacy_name_pattern = "^" .. safe_base .. "_%a%a%-" .. safe_lang .. "%.ass$"
-    if video_dir and video_dir ~= "" then
-        local files = utils.readdir(video_dir, "files")
-        if files then
-            for _, fn in ipairs(files) do
-                if fn:match(legacy_name_pattern) then
-                    local leg_path = utils.join_path(video_dir, fn)
-                    if is_valid_sub_file(leg_path) then
-                        msg.info("Found valid legacy translated subtitle: " .. leg_path)
-                        callback(true, leg_path)
-                        return
+        -- Check legacy patterns (e.g. video_base_ja-es.ass or video_base_un-es.ass) with escaped metacharacters
+        local safe_base = escape_lua_pattern(video_base)
+        local safe_lang = escape_lua_pattern(target_lang)
+        local legacy_ass = "^" .. safe_base .. "_%a%a%-" .. safe_lang .. "%.ass$"
+        local legacy_srt = "^" .. safe_base .. "_%a%a%-" .. safe_lang .. "%.srt$"
+        if video_dir and video_dir ~= "" then
+            local files = utils.readdir(video_dir, "files")
+            if files then
+                for _, fn in ipairs(files) do
+                    if fn:match(legacy_ass) or fn:match(legacy_srt) then
+                        local leg_path = utils.join_path(video_dir, fn)
+                        if is_valid_sub_file(leg_path) then
+                            msg.info("Found valid legacy translated subtitle: " .. leg_path)
+                            callback(true, leg_path)
+                            return
+                        end
                     end
                 end
             end
         end
     end
 
-    local out_path = target_disk_path or target_cache_path
-
-    -- ── Extract subtitle if it is embedded ───────────────────────────────────
-    local src_path
-    if track.external then
-        src_path = track["external-filename"]
-    else
-        if not has_ffmpeg() then
-            msg.error("FFmpeg not found")
-            mp.osd_message("⚠️ FFmpeg no encontrado: ejecuta 'descargar-ffmpeg.bat' en la carpeta de mpv", 7)
-            callback(false)
+    local function continue_after_extract(src_path)
+        if session_id and not backend.is_session_active(session_id) then
+            if not track.external then os.remove(src_path) end
             return
         end
-        src_path = utils.join_path(cache_dir, video_base .. "_track" .. track.id .. ".src.ass")
-        if not extract_subtitle(video_path, track["ff-index"], src_path) then
-            callback(false)
-            return
-        end
-    end
 
-    -- ── Parse ─────────────────────────────────────────────────────────────────
-    local blocks, format = parser.parse_file(src_path)
-    if not blocks or #blocks == 0 then
-        msg.error("Failed to parse subtitle file: " .. tostring(src_path))
-        if not track.external then os.remove(src_path) end
-        callback(false)
-        return
-    end
-
-    -- Collect only non-empty dialogue lines, tracking their original indices
-    local texts    = {}
-    local indices  = {}
-    for i, block in ipairs(blocks) do
-        if block.type == "dialogue" then
-            local t = block.text
-            if t and t ~= "" and not t:match("^%s*$") then
-                table.insert(texts, t)
-                table.insert(indices, i)
-            end
-        end
-    end
-
-    if #texts == 0 then
-        msg.warn("No translatable text found in subtitle")
-        if not track.external then os.remove(src_path) end
-        callback(false)
-        return
-    end
-
-    -- ── Translate ─────────────────────────────────────────────────────────────
-    backend.translate(texts, target_lang, function(success, translated)
-        if not success then
-            -- Clean up extracted source if it was temporary
+        -- ── Parse ─────────────────────────────────────────────────────────────
+        local blocks, format = parser.parse_file(src_path)
+        if not blocks or #blocks == 0 then
+            msg.error("Failed to parse subtitle file: " .. tostring(src_path))
             if not track.external then os.remove(src_path) end
             callback(false)
             return
         end
 
-        -- Reconstruct blocks with translated text
-        for k, translated_text in ipairs(translated) do
-            local orig_idx = indices[k]
-            if orig_idx then
-                blocks[orig_idx].text = translated_text
+        -- Collect only non-empty dialogue lines, tracking their original indices
+        local texts    = {}
+        local indices  = {}
+        for i, block in ipairs(blocks) do
+            if block.type == "dialogue" then
+                local t = block.text
+                if t and t ~= "" and not t:match("^%s*$") then
+                    table.insert(texts, t)
+                    table.insert(indices, i)
+                end
             end
         end
 
-        -- Write output; if writing next to the video fails, fall back to cache
-        local ok = parser.write_file(blocks, format, out_path)
-        if not ok then
-            local fallback = utils.join_path(cache_dir, out_name)
-            msg.warn("Cannot write to video folder. Saving to cache: " .. fallback)
-            mp.osd_message("Sin permiso para escribir junto al vídeo. Guardando en caché.", 5)
-            ok = parser.write_file(blocks, format, fallback)
-            if ok then out_path = fallback end
-        end
-
-        -- Clean up temporary extracted source
-        if not track.external then os.remove(src_path) end
-
-        if ok then
-            callback(true, out_path)
-        else
-            msg.error("Failed to write translated subtitle to any location")
+        if #texts == 0 then
+            msg.warn("No translatable text found in subtitle")
+            if not track.external then os.remove(src_path) end
             callback(false)
+            return
         end
-    end, session_id, on_progress)
+
+        local out_ext  = (format == "srt") and "srt" or "ass"
+        local out_name = video_base .. "." .. target_lang .. "." .. out_ext
+        local target_disk_path = nil
+        if save_to_disk and not is_network and video_dir and video_dir ~= "" then
+            target_disk_path = utils.join_path(video_dir, out_name)
+        end
+        local target_cache_path = utils.join_path(cache_dir, out_name)
+        local final_out_path = target_disk_path or target_cache_path
+
+        -- ── Translate ─────────────────────────────────────────────────────────
+        backend.translate(texts, target_lang, function(success, translated)
+            if not success then
+                -- Clean up extracted source if it was temporary
+                if not track.external then os.remove(src_path) end
+                callback(false)
+                return
+            end
+
+            -- Reconstruct blocks with translated text
+            for k, translated_text in ipairs(translated) do
+                local orig_idx = indices[k]
+                if orig_idx then
+                    blocks[orig_idx].text = translated_text
+                end
+            end
+
+            -- Write output; if writing next to the video fails, fall back to cache
+            local ok = parser.write_file(blocks, format, final_out_path)
+            if not ok then
+                local fallback = utils.join_path(cache_dir, out_name)
+                msg.warn("Cannot write to video folder. Saving to cache: " .. fallback)
+                mp.osd_message("Sin permiso para escribir junto al vídeo. Guardando en caché.", 5)
+                ok = parser.write_file(blocks, format, fallback)
+                if ok then final_out_path = fallback end
+            end
+
+            -- Clean up temporary extracted source
+            if not track.external then os.remove(src_path) end
+
+            if ok then
+                callback(true, final_out_path)
+            else
+                msg.error("Failed to write translated subtitle to any location")
+                callback(false)
+            end
+        end, session_id, on_progress)
+    end
+
+    -- ── Extract subtitle if it is embedded ───────────────────────────────────
+    local resolved_video_path = video_path
+    if is_relative and video_dir and video_dir ~= "" and video_name and video_name ~= "" then
+        resolved_video_path = utils.join_path(video_dir, video_name)
+    end
+
+    if track.external then
+        continue_after_extract(track["external-filename"])
+    else
+        if not has_ffmpeg() then
+            msg.error("FFmpeg not found")
+            local plat = mp.get_property("platform") or (package.config:sub(1, 1) == "\\" and "windows" or "")
+            if plat == "windows" then
+                mp.osd_message("⚠️ FFmpeg no encontrado: ejecuta 'descargar-ffmpeg.bat' en la carpeta de mpv", 7)
+            elseif plat == "darwin" then
+                mp.osd_message("⚠️ FFmpeg no encontrado: instálalo con 'brew install ffmpeg'", 7)
+            else
+                mp.osd_message("⚠️ FFmpeg no encontrado: instálalo con 'sudo pacman -S ffmpeg', 'sudo apt install ffmpeg' o 'sudo dnf install ffmpeg'", 7)
+            end
+            callback(false)
+            return
+        end
+        local src_path = utils.join_path(cache_dir, video_base .. "_track" .. track.id .. ".src.ass")
+        extract_subtitle_async(resolved_video_path, track["ff-index"], src_path, function(ext_ok)
+            if session_id and not backend.is_session_active(session_id) then
+                os.remove(src_path)
+                return
+            end
+            if not ext_ok then
+                os.remove(src_path)
+                callback(false)
+                return
+            end
+            continue_after_extract(src_path)
+        end)
+    end
 end
 
 return M

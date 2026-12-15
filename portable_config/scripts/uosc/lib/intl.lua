@@ -89,7 +89,21 @@ for i = #languages, 1, -1 do
 	elseif (lang == 'en') then
 		locale = {}
 	else
-		table_assign(locale, get_locale_from_json(intl_dir .. lang:lower() .. '.json'))
+		local target = intl_dir .. lang:lower() .. '.json'
+		local loaded = get_locale_from_json(target)
+		if not loaded then
+			local files = utils.readdir(intl_dir, 'files')
+			if files then
+				local needle = lang:lower() .. '.json'
+				for _, fn in ipairs(files) do
+					if fn:lower() == needle then
+						loaded = get_locale_from_json(intl_dir .. fn)
+						break
+					end
+				end
+			end
+		end
+		table_assign(locale, loaded)
 	end
 end
 

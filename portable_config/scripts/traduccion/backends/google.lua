@@ -30,10 +30,22 @@ function M.new_session()
     return current_session
 end
 
+function M.is_session_active(id)
+    return id == current_session
+end
+
+local function resolve_cache_base()
+    local env_dir = os.getenv("MPV_ANITHEATER_CACHE_DIR")
+    if env_dir and env_dir ~= "" then return env_dir end
+    local cache_dir = mp.command_native({"expand-path", "~~cache/"})
+    if cache_dir and cache_dir ~= "" then return cache_dir end
+    return mp.command_native({"expand-path", "~~/cache"})
+end
+
 local cached_temp_dir = nil
 local function ensure_temp_dir()
     if cached_temp_dir then return cached_temp_dir end
-    local temp_dir = mp.command_native({"expand-path", "~~/cache/traduccion"})
+    local temp_dir = utils.join_path(resolve_cache_base(), "traduccion")
     local info = utils.file_info(temp_dir)
     if not info or not info.is_dir then
         local is_windows = package.config:sub(1, 1) == "\\"

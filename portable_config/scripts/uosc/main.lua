@@ -22,13 +22,54 @@ local anime_cache = { history_enabled = true } -- UPDATED DEFAULT
 -- =============================================================================
 -- [NEW] HISTORY ENGINE (ROBUST VERSION)
 -- =============================================================================
--- Save directly to root mpv folder to avoid missing directory errors
-local history_file = mp.command_native({"expand-path", "~~/uosc_history.json"})
+-- Save playback history in ~~state/ (or MPV_ANITHEATER_STATE_DIR when set)
+local function resolve_state_dir()
+    local env_dir = os.getenv("MPV_ANITHEATER_STATE_DIR")
+    if env_dir and env_dir ~= "" then return env_dir end
+    local st_dir = mp.command_native({"expand-path", "~~state/"})
+    if st_dir and st_dir ~= "" then return st_dir end
+    return mp.command_native({"expand-path", "~~/"})
+end
+
+local state_dir = resolve_state_dir()
+local history_file = utils.join_path(state_dir, "uosc_history.json")
+local legacy_history_file = mp.command_native({"expand-path", "~~/uosc_history.json"})
 local watch_history = {}
 local active_video = { path = nil, title = nil, percent = 0 }
 
+local state_dir_ready = false
+local function ensure_state_dir()
+    if state_dir_ready then return end
+    local info = utils.file_info(state_dir)
+    if not info or not info.is_dir then
+        local is_windows = package.config:sub(1, 1) == "\\"
+        if is_windows then
+            local clean_dir = (state_dir:gsub("/", "\\"))
+            mp.command_native({
+                name = "subprocess",
+                playback_only = false,
+                args = {"cmd.exe", "/c", "mkdir", clean_dir},
+                capture_stdout = true,
+                capture_stderr = true
+            })
+        else
+            mp.command_native({
+                name = "subprocess",
+                playback_only = false,
+                args = {"mkdir", "-p", state_dir},
+                capture_stdout = true,
+                capture_stderr = true
+            })
+        end
+    end
+    state_dir_ready = true
+end
+
 local function load_watch_history()
     local f = io.open(history_file, "r")
+    if not f and legacy_history_file and legacy_history_file ~= "" and legacy_history_file ~= history_file then
+        f = io.open(legacy_history_file, "r")
+    end
     if f then
         local content = f:read("*all")
         f:close()
@@ -42,6 +83,7 @@ local function save_watch_history()
             table.remove(watch_history, 1)
         end
     end
+    ensure_state_dir()
     local f = io.open(history_file, "w")
     if f then
         f:write(utils.format_json(watch_history))
@@ -423,9 +465,6 @@ mp.register_script_message('control-update', function(command, submenu_id, activ
     -- [FIX] Wait 50ms for asynchronous mpv commands (like Denoise) to fully process
     -- before telling the UI to redraw. This eliminates the visual "lag" race condition.
     mp.add_timeout(0.05, function()
-        -- Persist the resulting Controls values in the user's untracked override file.
-        mp.commandv("script-message", "persist-user-settings", command)
-
         -- 1. Refresh the Menu Content
         if Menu:is_open('menu') then
             local items = create_default_menu_items()
@@ -459,12 +498,26 @@ local function get_available_fonts()
     local fonts_dir = mp.command_native({"expand-path", "~~/fonts"})
     local files, err = utils.readdir(fonts_dir, "files")
     
+    local ignored_fonts = {
+        ["fluent-system-icons"] = true,
+        ["material-design-icons"] = true,
+        ["Material-Design-Iconic-Font"] = true,
+        ["uosc_icons"] = true,
+        ["uosc_textures"] = true,
+        ["SAMAN___"] = true
+    }
+    local font_aliases = {
+        ["Elegance"] = "ELEGANCE",
+        ["Impress BT"] = "Impress",
+    }
+    
     if files then
         for _, file in ipairs(files) do
             -- Match common font extensions (.ttf, .otf, .woff, .woff2)
             local name = file:match("^(.+)%.[tToO][tT][fF]$") or file:match("^(.+)%.[wW][oO][fF]2?$")
-            if name then
-                table.insert(cached_fonts, name)
+            if name and not ignored_fonts[name] then
+                local actual_name = font_aliases[name] or name
+                table.insert(cached_fonts, actual_name)
             end
         end
         table.sort(cached_fonts)
@@ -1101,12 +1154,10 @@ local function build_audio_channels_submenu_items(cur_channels)
         {id = "mono",      name = "🔈 Mono (1.0 - Canal Único)",       hint = "Mezcla todos los canales en uno"},
         {id = "stereo",    name = "🔉 Estéreo (2.0 - Izq / Der)",      hint = "Configuración clásica para audífonos y 2.0"},
         {id = "2.1",       name = "🔊 Estéreo 2.1 (Con Subwoofer)",    hint = "Frontales Izq/Der + Subgraves LFE"},
-        {id = "4.0",       name = " चारों Cuadrafónico (4.0)",              hint = "Frontales + Traseros envolventes"},
+        {id = "4.0",       name = "🎛️ Cuadrafónico (4.0)",              hint = "Frontales + Traseros envolventes"},
         {id = "5.1",       name = "🎥 Surround 5.1 (Cine en Casa)",    hint = "6 canales (Frontales, Central, LFE, Traseros)"},
         {id = "7.1",       name = "🏛️ Surround 7.1 (Cine Completo)",   hint = "8 canales (Frontales, Central, LFE, Lat, Tras)"},
     }
-    -- Clean icon for 4.0
-    modes[5].name = "🎛️ Cuadrafónico (4.0)"
     local sub_items = {}
     for _, m in ipairs(modes) do
         local is_act = (cur_channels == m.id)
@@ -1171,7 +1222,7 @@ end
 
 local function build_skip_intro_submenu_items(cur_skip_mode)
     local modes = {
-        {id = "manual",   name = "🖐️ Manual (Mostrar aviso Tab)",          hint = "Muestra aviso cuando detecta Opening/Ending"},
+        {id = "manual",   name = "🖐️ Manual (Mostrar aviso ENTER)",        hint = "Muestra aviso cuando detecta Opening/Ending"},
         {id = "auto_all", name = "⚡ Automático (Saltar Opening y Ending)", hint = "Salta automáticamente Intro y Créditos"},
         {id = "auto_op",  name = "⏭️ Automático (Solo Opening)",           hint = "Salta Opening automáticamente; Ending manual"},
         {id = "off",      name = "🚫 Desactivado",                         hint = "No detectar ni saltar capítulos"},
@@ -1645,7 +1696,7 @@ function create_default_menu_items()
     local is_ambient = (get_user_data("user-data/ambient-active", "no") == "yes")
     local eq_label = get_user_data("user-data/controller/eq-label", "Plano (Desactivado)")
     local skip_mode = get_user_data("user-data/skip-intro/mode", "manual")
-    local skip_label = get_user_data("user-data/skip-intro/label", "Manual (Aviso Tab)")
+    local skip_label = get_user_data("user-data/skip-intro/label", "Manual (Aviso ENTER)")
     local alang_pref = get_user_data("user-data/controller/alang-pref", mp.get_property("alang", ""))
     local slang_pref = get_user_data("user-data/controller/slang-pref", mp.get_property("slang", ""))
 
@@ -1806,7 +1857,7 @@ function create_default_menu_items()
     if not active_bar_controls.stats then
         table.insert(items, {
             title = "📊 Información: " .. res_str .. " " .. fps_str,
-            hint = "Shift + I",
+            hint = "Tecla I",
             value = "script-binding stats/display-stats-toggle"
         })
     end
@@ -1830,6 +1881,7 @@ function create_default_menu_items()
             { title = t("Next"), hint = t("playlist or file"), value = "script-binding uosc/next" },
             { title = t("Prev"), hint = t("playlist or file"), value = "script-binding uosc/prev" },
             { title = t("Open file"), value = "script-binding uosc/open-file" },
+            { title = "🕘 Historial de Reproducción", hint = tostring(#watch_history) .. " vistos", value = "script-binding uosc/history" },
         }
     })
 

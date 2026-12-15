@@ -21,7 +21,29 @@ local mode_labels = {
     off      = "Desactivado"
 }
 
+local script_opts_dir = mp.command_native({"expand-path", "~~/script-opts"})
 local conf_path = mp.command_native({"expand-path", "~~/script-opts/skip_intro.conf"})
+local function ensure_opts_dir()
+    local info = utils.file_info(script_opts_dir)
+    if not info or not info.is_dir then
+        local is_win = package.config:sub(1, 1) == "\\"
+        if is_win then
+            local clean_dir = (script_opts_dir:gsub("/", "\\"))
+            mp.command_native({
+                name = "subprocess", playback_only = false,
+                args = {"cmd.exe", "/c", "mkdir", clean_dir},
+                capture_stdout = true, capture_stderr = true
+            })
+        else
+            mp.command_native({
+                name = "subprocess", playback_only = false,
+                args = {"mkdir", "-p", script_opts_dir},
+                capture_stdout = true, capture_stderr = true
+            })
+        end
+    end
+end
+
 local function load_skip_conf()
     local f = io.open(conf_path, "r")
     if not f then return end
@@ -36,6 +58,7 @@ local function load_skip_conf()
 end
 
 local function save_skip_conf()
+    ensure_opts_dir()
     local f = io.open(conf_path, "w")
     if f then
         f:write("mode=" .. opts.mode .. "\n")
@@ -122,14 +145,20 @@ local function get_chapter_label(title)
     return nil
 end
 
+local osd_overlay = mp.create_osd_overlay("ass-events")
+osd_overlay.res_x = 1920
+osd_overlay.res_y = 1080
+
 local function paint_canvas(ass_text)
     if ass_text == "" then
         if not state.canvas_dirty then return end
         state.canvas_dirty = false
-    else
-        state.canvas_dirty = true
+        osd_overlay:remove()
+        return
     end
-    mp.set_osd_ass(1920, 1080, ass_text)
+    state.canvas_dirty = true
+    osd_overlay.data = ass_text
+    osd_overlay:update()
 end
 
 local function clear_bindings()

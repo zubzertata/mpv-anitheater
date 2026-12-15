@@ -4,8 +4,47 @@
 -- ]]
 
 local mp = require 'mp'
+local utils = require 'mp.utils'
 
-local SHADER_BASE = mp.command_native({"expand-path", "~~/shaders/ambient_baked_"})
+local function resolve_ambient_cache_dir()
+    local env_dir = os.getenv("MPV_ANITHEATER_CACHE_DIR")
+    local base = (env_dir and env_dir ~= "") and env_dir or mp.command_native({"expand-path", "~~cache/"})
+    if not base or base == "" then
+        base = mp.command_native({"expand-path", "~~/cache"})
+    end
+    return utils.join_path(base, "ambient")
+end
+
+local AMBIENT_CACHE_DIR = resolve_ambient_cache_dir()
+local SHADER_BASE = utils.join_path(AMBIENT_CACHE_DIR, "ambient_baked_")
+
+local ambient_dir_ready = false
+local function ensure_ambient_dir()
+    if ambient_dir_ready then return end
+    local info = utils.file_info(AMBIENT_CACHE_DIR)
+    if not info or not info.is_dir then
+        local is_windows = package.config:sub(1, 1) == "\\"
+        if is_windows then
+            local clean_dir = (AMBIENT_CACHE_DIR:gsub("/", "\\"))
+            mp.command_native({
+                name = "subprocess",
+                playback_only = false,
+                args = {"cmd.exe", "/c", "mkdir", clean_dir},
+                capture_stdout = true,
+                capture_stderr = true
+            })
+        else
+            mp.command_native({
+                name = "subprocess",
+                playback_only = false,
+                args = {"mkdir", "-p", AMBIENT_CACHE_DIR},
+                capture_stdout = true,
+                capture_stderr = true
+            })
+        end
+    end
+    ambient_dir_ready = true
+end
 local active = false
 local last_scale_x, last_scale_y = -1.0, -1.0
 local shader_idx = 0
@@ -28,6 +67,7 @@ end
 
 local function write_and_inject_shader(scale_x, scale_y)
     if not active then return end
+    ensure_ambient_dir()
     shader_idx = 1 - shader_idx
     local current_path = SHADER_BASE .. tostring(shader_idx) .. ".glsl"
 
@@ -161,7 +201,15 @@ end
 -- The Unified UOSC Bridge
 mp.register_script_message("toggle-crop-ambient", function()
     toggle_ambient()
-    mp.command("script-binding toggle_crop") 
+    if active then
+        if mp.get_property("video-crop", "") == "" then
+            mp.command("script-binding toggle_crop")
+        end
+    else
+        if mp.get_property("video-crop", "") ~= "" then
+            mp.command("no-osd set file-local-options/video-crop ''")
+        end
+    end
 end)
 
 -- Re-injects the active ambient glow shader if another script (e.g. controller.lua) resets glsl-shaders

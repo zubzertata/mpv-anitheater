@@ -17,6 +17,33 @@ if trad_dir and trad_dir ~= "" then
     package.path = trad_dir .. "/?.lua;" .. trad_dir .. "/?/init.lua;" .. package.path
 end
 
+local is_windows_os = package.config:sub(1, 1) == "\\"
+local function normalize_path(p)
+    if not p or type(p) ~= "string" then return "" end
+    local norm = p:gsub("\\", "/"):gsub("/+$", "")
+    if is_windows_os then norm = norm:lower() end
+    return norm
+end
+
+local function get_traduccion_cache_dir()
+    local env_dir = os.getenv("MPV_ANITHEATER_CACHE_DIR")
+    local base = (env_dir and env_dir ~= "") and env_dir or mp.command_native({"expand-path", "~~cache/"})
+    if not base or base == "" then
+        base = mp.command_native({"expand-path", "~~/cache"})
+    end
+    return utils.join_path(base, "traduccion")
+end
+
+local function is_in_translation_cache(path)
+    if not path or path == "" then return false end
+    local norm_path = normalize_path(path)
+    local norm_cache = normalize_path(get_traduccion_cache_dir())
+    if norm_cache ~= "" and norm_path:find(norm_cache, 1, true) == 1 then
+        return true
+    end
+    return path:lower():find("cache[/\\]traduccion") ~= nil
+end
+
 -- ─── Built-in & User Subtitle Style Profiles ──────────────────────────────────
 local builtin_styles = {
     native = {
@@ -36,16 +63,16 @@ local builtin_styles = {
     anime = {
         name = "🎌 Anime / Fansub Nítido",
         hint = "Alta definición + Borde oscuro + Respeta colores de carteles",
-        font = "Segoe UI", size = 42, color = "#FFFFFFFF",
+        font = "Rosario", size = 42, color = "#FFFFFFFF",
         border_color = "#EE10121C", shadow_color = "#90000000",
         border_size = 2.8, shadow_offset = 2.0, spacing = 0.4, pos = 99,
-        gauss = 0.0, blur = 0.0, gray = "no", override = "scale",
+        gauss = 0.0, blur = 0.0, gray = "no", override = "force",
         border_style = "outline-and-shadow", back_color = "#00000000"
     },
     cinema = {
         name = "🎬 Películas / Cine Clásico",
         hint = "Amarillo cálido de cine + Borde negro limpio",
-        font = "Segoe UI", size = 42, color = "#FFFFE055",
+        font = "MADE TOMMY", size = 42, color = "#FFFFE055",
         border_color = "#EE000000", shadow_color = "#90000000",
         border_size = 2.4, shadow_offset = 2.0, spacing = 0.3, pos = 98,
         gauss = 0.0, blur = 0.0, gray = "no", override = "force",
@@ -54,7 +81,7 @@ local builtin_styles = {
     series = {
         name = "📺 Series / Streaming (Caja Opaca)",
         hint = "Texto blanco sobre caja semitransparente oscura",
-        font = "Segoe UI", size = 40, color = "#FFFFFFFF",
+        font = "Microsoft Sans Serif", size = 40, color = "#FFFFFFFF",
         border_color = "#B0101218", shadow_color = "#00000000",
         border_size = 4.0, shadow_offset = 0.0, spacing = 0.3, pos = 96,
         gauss = 0.0, blur = 0.0, gray = "no", override = "force",
@@ -63,7 +90,7 @@ local builtin_styles = {
     kdrama = {
         name = "🌸 K-Drama / Lectura Cómoda",
         hint = "Blanco marfil cálido + Mayor tamaño y espaciado",
-        font = "Trebuchet MS", size = 44, color = "#FFFDFBF0",
+        font = "Rosario", size = 44, color = "#FFFDFBF0",
         border_color = "#DD181A24", shadow_color = "#88000000",
         border_size = 2.6, shadow_offset = 2.0, spacing = 0.7, pos = 98,
         gauss = 0.2, blur = 0.2, gray = "no", override = "force",
@@ -192,11 +219,23 @@ local function load_options()
             if k == "auto_translate" then options.auto_translate = (v == "yes") end
             if k == "save_subtitles" then options.save_subtitles = (v == "yes") end
             if k == "active_style" then options.active_style = v end
+            if k and k:match("^live_") then
+                local prop = k:sub(6)
+                if prop == "size" or prop == "border_size" or prop == "shadow_offset" or prop == "spacing" or prop == "pos" or prop == "gauss" or prop == "blur" then
+                    current_style_state[prop] = tonumber(v) or current_style_state[prop]
+                else
+                    current_style_state[prop] = v
+                end
+            end
         end
         f:close()
     end
-    local st = find_style_by_id(options.active_style)
-    if st then apply_style_table(st) end
+    if options.active_style == "custom_live" then
+        apply_style_table(current_style_state)
+    else
+        local st = find_style_by_id(options.active_style)
+        if st then apply_style_table(st) end
+    end
 end
 load_options()
 
@@ -212,6 +251,23 @@ local function save_options()
         f:write("auto_translate=" .. (options.auto_translate and "yes" or "no") .. "\n")
         f:write("save_subtitles=" .. (options.save_subtitles and "yes" or "no") .. "\n")
         f:write("active_style="   .. (options.active_style or "signature") .. "\n")
+        if options.active_style == "custom_live" then
+            f:write("live_font="          .. tostring(current_style_state.font or "Hey Comic") .. "\n")
+            f:write("live_size="          .. tostring(current_style_state.size or 40) .. "\n")
+            f:write("live_color="         .. tostring(current_style_state.color or "#B5FFFFFF") .. "\n")
+            f:write("live_border_color="  .. tostring(current_style_state.border_color or "#AA000080") .. "\n")
+            f:write("live_shadow_color="  .. tostring(current_style_state.shadow_color or "#AA000000") .. "\n")
+            f:write("live_border_size="   .. tostring(current_style_state.border_size or 3.0) .. "\n")
+            f:write("live_shadow_offset=" .. tostring(current_style_state.shadow_offset or 2.0) .. "\n")
+            f:write("live_spacing="       .. tostring(current_style_state.spacing or 0.5) .. "\n")
+            f:write("live_pos="           .. tostring(current_style_state.pos or 100) .. "\n")
+            f:write("live_gauss="         .. tostring(current_style_state.gauss or 0.9) .. "\n")
+            f:write("live_blur="          .. tostring(current_style_state.blur or 0.9) .. "\n")
+            f:write("live_gray="          .. tostring(current_style_state.gray or "yes") .. "\n")
+            f:write("live_override="      .. tostring(current_style_state.override or "force") .. "\n")
+            f:write("live_border_style="  .. tostring(current_style_state.border_style or "outline-and-shadow") .. "\n")
+            f:write("live_back_color="    .. tostring(current_style_state.back_color or "#00000000") .. "\n")
+        end
         f:close()
     end
 end
@@ -272,30 +328,49 @@ local function is_forced_track(t)
     return false
 end
 
+local bitmap_codecs = {
+    hdmv_pgs_subtitle = true,
+    dvd_subtitle      = true,
+    dvb_subtitle      = true,
+    xsub              = true,
+    pgssub            = true,
+    vobsub            = true,
+}
+
+local function is_text_sub_track(t)
+    if not t then return false end
+    if t.external then return true end
+    local codec = (t.codec or ""):lower()
+    if codec ~= "" and bitmap_codecs[codec] then
+        return false
+    end
+    return true
+end
+
 local function get_best_source_track()
     local tracks = mp.get_property_native("track-list") or {}
     -- 1. Try currently selected sub if it is not in target_lang and not forced
     for _, t in ipairs(tracks) do
-        if t.type == "sub" and t.selected and not track_matches_lang(t, options.target_lang) and not is_forced_track(t) then
+        if t.type == "sub" and t.selected and is_text_sub_track(t) and not track_matches_lang(t, options.target_lang) and not is_forced_track(t) then
             return t
         end
     end
     -- 2. Try English full track (not forced)
     for _, t in ipairs(tracks) do
-        if t.type == "sub" and not is_forced_track(t) then
+        if t.type == "sub" and is_text_sub_track(t) and not is_forced_track(t) then
             local lang = (t.lang or ""):lower()
             if lang == "en" or lang == "eng" then return t end
         end
     end
     -- 3. Any non-forced sub that is not target_lang
     for _, t in ipairs(tracks) do
-        if t.type == "sub" and not is_forced_track(t) and not track_matches_lang(t, options.target_lang) then
+        if t.type == "sub" and is_text_sub_track(t) and not is_forced_track(t) and not track_matches_lang(t, options.target_lang) then
             return t
         end
     end
-    -- 4. Fallback: any non-forced sub
+    -- 4. Fallback: any non-forced text sub
     for _, t in ipairs(tracks) do
-        if t.type == "sub" and not is_forced_track(t) then
+        if t.type == "sub" and is_text_sub_track(t) and not is_forced_track(t) then
             return t
         end
     end
@@ -317,13 +392,14 @@ end
 
 local refresh_subtitles_menu = nil
 
-local function translate_track(track, target_lang, as_secondary, dual_with_source)
+local function translate_track(track, target_lang, as_secondary, dual_with_source, force_retranslate)
     if is_translating then
         msg.warn("Translation already in progress, ignoring duplicate request")
         return
     end
     is_translating = true
     local session_id = current_session
+    local next_milestone = 25
     local mode_tag = as_secondary and " (Secundario Arriba)" or (dual_with_source and " (Modo Bilingüe)" or "")
     msg.info("Starting translation: track " .. track.id .. " → " .. target_lang .. mode_tag .. " [Session " .. session_id .. "]")
     notify("⏳ Traduciendo subtítulo a " .. target_lang:upper() .. mode_tag .. "...", 3)
@@ -350,10 +426,11 @@ local function translate_track(track, target_lang, as_secondary, dual_with_sourc
 
         if success then
             msg.info("Translation done: " .. result_path)
+            local norm_result = normalize_path(result_path)
             local tracks = mp.get_property_native("track-list") or {}
             local found_sid = nil
             for _, t in ipairs(tracks) do
-                if t.type == "sub" and t.external and t["external-filename"] == result_path then
+                if t.type == "sub" and t.external and normalize_path(t["external-filename"]) == norm_result then
                     found_sid = t.id
                     break
                 end
@@ -364,7 +441,7 @@ local function translate_track(track, target_lang, as_secondary, dual_with_sourc
                     mp.commandv("sub-add", result_path, "auto", "Traducido (" .. target_lang:upper() .. ")", target_lang)
                     local updated_tracks = mp.get_property_native("track-list") or {}
                     for _, t in ipairs(updated_tracks) do
-                        if t.type == "sub" and t.external and t["external-filename"] == result_path then
+                        if t.type == "sub" and t.external and normalize_path(t["external-filename"]) == norm_result then
                             found_sid = t.id
                             break
                         end
@@ -372,6 +449,7 @@ local function translate_track(track, target_lang, as_secondary, dual_with_sourc
                 end
                 if found_sid then
                     mp.commandv("set", "secondary-sid", found_sid)
+                    mp.set_property("sub-visibility", "yes")
                     notify("✅ Subtítulo secundario (" .. target_lang:upper() .. ") activado arriba", 3)
                 end
             else
@@ -380,6 +458,7 @@ local function translate_track(track, target_lang, as_secondary, dual_with_sourc
                 else
                     mp.commandv("sub-add", result_path, "select")
                 end
+                mp.set_property("sub-visibility", "yes")
                 if dual_with_source and track and track.id then
                     mp.commandv("set", "secondary-sid", track.id)
                     notify("✅ Modo Bilingüe activo (Original arriba + " .. target_lang:upper() .. " abajo)", 3)
@@ -394,14 +473,17 @@ local function translate_track(track, target_lang, as_secondary, dual_with_sourc
         end
     end, session_id, options.save_subtitles, function(done, total)
         local pct = (total > 0) and math.floor((done / total) * 100) or 0
-        if pct == 50 then
-            notify("⏳ Traduciendo subtítulo (50%)...", 2)
+        if pct >= next_milestone and next_milestone <= 75 then
+            notify("⏳ Traduciendo subtítulo (" .. pct .. "%)...", 2)
+            while next_milestone <= pct do
+                next_milestone = next_milestone + 25
+            end
         end
-    end)
+    end, force_retranslate)
 end
 
 local function clear_cache()
-    local cache_dir = mp.command_native({"expand-path", "~~/cache/traduccion"})
+    local cache_dir = get_traduccion_cache_dir()
     local count = 0
     local files = utils.readdir(cache_dir, "files")
     if files then
@@ -417,7 +499,7 @@ end
 
 -- Purge orphaned temporary files (mpv_tr_*.txt, *.src.ass) left by interrupted sessions
 local function cleanup_orphaned_temps()
-    local cache_dir = mp.command_native({"expand-path", "~~/cache/traduccion"})
+    local cache_dir = get_traduccion_cache_dir()
     local files = utils.readdir(cache_dir, "files")
     if files then
         for _, fname in ipairs(files) do
@@ -432,8 +514,12 @@ cleanup_orphaned_temps()
 mp.register_event("file-loaded", function()
     new_session()
     is_translating = false
-    local st = find_style_by_id(options.active_style)
-    if st then apply_style_table(st) end
+    if options.active_style == "custom_live" then
+        apply_style_table(current_style_state)
+    else
+        local st = find_style_by_id(options.active_style)
+        if st then apply_style_table(st) end
+    end
 
     if not options.auto_translate then return end
     mp.add_timeout(1.2, function()
@@ -477,7 +563,9 @@ mp.register_event("file-loaded", function()
         local video_path = mp.get_property("path")
         if video_path then
             local video_dir, video_name = utils.split_path(video_path)
-            if not video_path:match("^%a+://") and not video_path:match("^\\\\") then
+            local is_relative = not video_path:match("^%a+://") and not video_path:match("^\\\\")
+                and not video_path:match("^%a:[/\\]") and not video_path:match("^/")
+            if is_relative then
                 local wd = mp.get_property("working-directory")
                 if wd and video_dir ~= "" then
                     video_dir = utils.join_path(wd, video_dir)
@@ -489,10 +577,11 @@ mp.register_event("file-loaded", function()
 
             -- Helper to select existing track or add if not in track-list
             local function select_or_add_sub(path)
+                local norm_path = normalize_path(path)
                 local cur_tracks = mp.get_property_native("track-list") or {}
                 for _, t in ipairs(cur_tracks) do
                     if t.type == "sub" and t.external and t["external-filename"] then
-                        if t["external-filename"] == path or t["external-filename"]:find(video_base .. "." .. options.target_lang, 1, true) then
+                        if normalize_path(t["external-filename"]) == norm_path then
                             msg.info("Subtitle track already present in track-list: " .. t.id)
                             mp.commandv("set", "sid", t.id)
                             return
@@ -502,27 +591,31 @@ mp.register_event("file-loaded", function()
                 mp.commandv("sub-add", path, "select")
             end
 
-            -- Check next to video (.es.ass)
+            -- Check next to video (.es.ass / .es.srt)
             if video_dir and video_dir ~= "" then
-                local sub_on_disk = utils.join_path(video_dir, video_base .. "." .. options.target_lang .. ".ass")
-                local f = io.open(sub_on_disk, "rb")
-                if f then
-                    f:close()
-                    msg.info("Auto-translate: found existing subtitle on disk: " .. sub_on_disk)
-                    select_or_add_sub(sub_on_disk)
-                    return
+                for _, ext in ipairs({"ass", "srt"}) do
+                    local sub_on_disk = utils.join_path(video_dir, video_base .. "." .. options.target_lang .. "." .. ext)
+                    local f = io.open(sub_on_disk, "rb")
+                    if f then
+                        f:close()
+                        msg.info("Auto-translate: found existing subtitle on disk: " .. sub_on_disk)
+                        select_or_add_sub(sub_on_disk)
+                        return
+                    end
                 end
             end
 
-            -- Check in cache (.es.ass)
-            local cache_dir = mp.command_native({"expand-path", "~~/cache/traduccion"})
-            local sub_in_cache = utils.join_path(cache_dir, video_base .. "." .. options.target_lang .. ".ass")
-            local fc = io.open(sub_in_cache, "rb")
-            if fc then
-                fc:close()
-                msg.info("Auto-translate: found existing subtitle in cache: " .. sub_in_cache)
-                select_or_add_sub(sub_in_cache)
-                return
+            -- Check in cache (.es.ass / .es.srt)
+            local cache_dir = get_traduccion_cache_dir()
+            for _, ext in ipairs({"ass", "srt"}) do
+                local sub_in_cache = utils.join_path(cache_dir, video_base .. "." .. options.target_lang .. "." .. ext)
+                local fc = io.open(sub_in_cache, "rb")
+                if fc then
+                    fc:close()
+                    msg.info("Auto-translate: found existing subtitle in cache: " .. sub_in_cache)
+                    select_or_add_sub(sub_in_cache)
+                    return
+                end
             end
         end
 
@@ -641,11 +734,12 @@ local function build_style_customizer_submenu()
         hint = cur_font,
         items = {
             {title = "Hey Comic (Firma Original)", value = "script-message sub_action set_font:Hey Comic", keep_open = true},
-            {title = "Segoe UI (Moderna y Limpia)", value = "script-message sub_action set_font:Segoe UI", keep_open = true},
-            {title = "Trebuchet MS (Cine / Doramas)", value = "script-message sub_action set_font:Trebuchet MS", keep_open = true},
-            {title = "Arial (Clásica Universal)", value = "script-message sub_action set_font:Arial", keep_open = true},
-            {title = "Verdana (Alta Legibilidad)", value = "script-message sub_action set_font:Verdana", keep_open = true},
-            {title = "Tahoma (Compacta)", value = "script-message sub_action set_font:Tahoma", keep_open = true},
+            {title = "Rosario (Fansub / Nítida)", value = "script-message sub_action set_font:Rosario", keep_open = true},
+            {title = "MADE TOMMY (Cine / Moderna)", value = "script-message sub_action set_font:MADE TOMMY", keep_open = true},
+            {title = "Microsoft Sans Serif (Universal)", value = "script-message sub_action set_font:Microsoft Sans Serif", keep_open = true},
+            {title = "Anime Ace 2.0 BB (Manga / Cómic)", value = "script-message sub_action set_font:Anime Ace 2.0 BB", keep_open = true},
+            {title = "Pacifico (Manuscrita / Cursiva)", value = "script-message sub_action set_font:Pacifico", keep_open = true},
+            {title = "Segoe UI / Noto Sans (Sistema)", value = "script-message sub_action set_font:sans-serif", keep_open = true},
         }
     })
 
@@ -730,7 +824,8 @@ local function build_unified_subtitles_menu(force_open)
             local is_translated = false
             if t.external and t["external-filename"] then
                 local fn = t["external-filename"]:lower()
-                if fn:find("%." .. options.target_lang:lower() .. "%.ass$") or fn:find("cache[/\\]traduccion") then
+                local tgt = options.target_lang:lower()
+                if fn:find("%." .. tgt .. "%.ass$") or fn:find("%." .. tgt .. "%.srt$") or is_in_translation_cache(t["external-filename"]) then
                     is_translated = true
                 end
             end
@@ -882,10 +977,25 @@ local function build_unified_subtitles_menu(force_open)
 
     -- 2. Herramientas de Traducción Automática
     local cur_lang_str = current_track_obj and (current_track_obj.lang and current_track_obj.lang:upper() or "ACTUAL") or "AUTO"
+    if is_translating then
+        table.insert(items, {
+            title = "⏹️ Cancelar traducción en curso",
+            hint = "Detener proceso actual",
+            value = "script-message sub_action cancel_translation",
+            keep_open = true
+        })
+    end
+
     table.insert(items, {
         title = "⚡ Traducir subtítulo actual ahora",
         hint = cur_lang_str .. " → " .. options.target_lang:upper(),
         value = "script-message sub_action translate_current"
+    })
+
+    table.insert(items, {
+        title = "🔄 Re-traducir subtítulo actual (ignorar caché)",
+        hint = cur_lang_str .. " → " .. options.target_lang:upper(),
+        value = "script-message sub_action retranslate_current"
     })
 
     if #other_tracks > 0 then
@@ -1137,6 +1247,7 @@ mp.register_script_message("sub_action", function(action)
         current_style_state.size = math.max(18, math.min(80, (tonumber(current_style_state.size) or 40) + delta))
         options.active_style = "custom_live"
         apply_style_table(current_style_state)
+        save_options()
         notify("📏 Tamaño de subtítulo: " .. current_style_state.size .. " px", 2)
         build_unified_subtitles_menu(false)
     elseif action:match("^exact_size:") then
@@ -1144,6 +1255,7 @@ mp.register_script_message("sub_action", function(action)
         current_style_state.size = sz
         options.active_style = "custom_live"
         apply_style_table(current_style_state)
+        save_options()
         notify("📏 Tamaño de subtítulo: " .. sz .. " px", 2)
         build_unified_subtitles_menu(false)
     elseif action:match("^set_color:") then
@@ -1151,6 +1263,7 @@ mp.register_script_message("sub_action", function(action)
         current_style_state.color = col
         options.active_style = "custom_live"
         apply_style_table(current_style_state)
+        save_options()
         notify("🎨 Color de texto actualizado", 2)
         build_unified_subtitles_menu(false)
     elseif action:match("^set_box:") then
@@ -1190,6 +1303,7 @@ mp.register_script_message("sub_action", function(action)
         end
         options.active_style = "custom_live"
         apply_style_table(current_style_state)
+        save_options()
         notify("🖼️ Estilo de contorno/caja actualizado", 2)
         build_unified_subtitles_menu(false)
     elseif action:match("^set_font:") then
@@ -1197,6 +1311,7 @@ mp.register_script_message("sub_action", function(action)
         current_style_state.font = fnt
         options.active_style = "custom_live"
         apply_style_table(current_style_state)
+        save_options()
         notify("🔤 Fuente: " .. fnt, 2)
         build_unified_subtitles_menu(false)
     elseif action:match("^mod_pos:") then
@@ -1204,6 +1319,7 @@ mp.register_script_message("sub_action", function(action)
         current_style_state.pos = math.max(50, math.min(105, (tonumber(current_style_state.pos) or 100) + d))
         options.active_style = "custom_live"
         apply_style_table(current_style_state)
+        save_options()
         notify("📐 Posición vertical: " .. current_style_state.pos .. "%", 2)
         build_unified_subtitles_menu(false)
     elseif action:match("^exact_pos:") then
@@ -1211,6 +1327,7 @@ mp.register_script_message("sub_action", function(action)
         current_style_state.pos = p
         options.active_style = "custom_live"
         apply_style_table(current_style_state)
+        save_options()
         notify("📐 Posición vertical: " .. p .. "%", 2)
         build_unified_subtitles_menu(false)
     elseif action:match("^add_delay:") then
@@ -1224,7 +1341,17 @@ mp.register_script_message("sub_action", function(action)
         mp.set_property_number("sub-delay", 0)
         notify("⏱️ Sincronización Subtítulos: 0.00s (Exacto)", 2)
         build_unified_subtitles_menu(false)
-    elseif action == "translate_current" then
+    elseif action == "cancel_translation" then
+        if is_translating then
+            new_session()
+            is_translating = false
+            notify("⏹️ Traducción cancelada", 2)
+        else
+            notify("ℹ️ No hay ninguna traducción en curso", 2)
+        end
+        build_unified_subtitles_menu(false)
+    elseif action == "translate_current" or action == "retranslate_current" then
+        local force_retranslate = (action == "retranslate_current")
         local tracks = mp.get_property_native("track-list") or {}
         local current_sid = mp.get_property_number("sid")
         local target_track = nil
@@ -1236,13 +1363,13 @@ mp.register_script_message("sub_action", function(action)
                 end
             end
         end
-        if not target_track then
+        if not target_track or not is_text_sub_track(target_track) then
             target_track = get_best_source_track()
         end
         if target_track then
-            translate_track(target_track, options.target_lang)
+            translate_track(target_track, options.target_lang, false, false, force_retranslate)
         else
-            notify("⚠️ No se encontró subtítulo para traducir", 3)
+            notify("⚠️ No se encontró subtítulo de texto para traducir", 3)
         end
     elseif action:match("^translate_track:") then
         local id = tonumber(action:match("^translate_track:(%d+)$"))
@@ -1286,7 +1413,8 @@ mp.register_script_message("sub_action", function(action)
             for _, t in ipairs(tracks) do
                 if t.type == "sub" and t.external and t["external-filename"] then
                     local fn = t["external-filename"]:lower()
-                    if not fn:find("%." .. options.target_lang:lower() .. "%.ass$") and not fn:find("cache[/\\]traduccion") then
+                    local tgt = options.target_lang:lower()
+                    if not fn:find("%." .. tgt .. "%.ass$") and not fn:find("%." .. tgt .. "%.srt$") and not is_in_translation_cache(t["external-filename"]) then
                         mp.commandv("set", "sid", t.id)
                         notify("↩ Subtítulo original restaurado", 2)
                         restored = true
