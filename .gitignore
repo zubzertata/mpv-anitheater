@@ -1,7 +1,9 @@
-# Runtime caches & watch history
+# Runtime caches, state & generated shader artifacts
 portable_config/cache/
+portable_config/state/
 portable_config/watch_later/
 portable_config/uosc_history.json
+portable_config/shaders/ambient_baked_*.glsl
 
 # Heavy external binaries (downloaded via helper script or system package manager)
 *.exe
