@@ -1,8 +1,8 @@
-# 🎬 mpv-anitheater v1.0 — Anime, K-Drama & Cinema Media Suite (Auto Translator, Dual-Subs, GLSL Shaders & 3D Spatial Audio)
+# 🎬 mpv-anitheater v1.1 — Anime, K-Drama & Cinema Media Suite (Auto Translator, Dual-Subs, GLSL Shaders & 3D Spatial Audio)
 
-![Version](https://img.shields.io/badge/release-v1.0.0-00d4ff?style=for-the-badge)
+![Version](https://img.shields.io/badge/release-v1.1.0-00d4ff?style=for-the-badge)
 ![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-22c55e?style=for-the-badge)
-![MPV](https://img.shields.io/badge/mpv-%3E%3D0.37.0-a855f7?style=for-the-badge)
+![MPV](https://img.shields.io/badge/mpv-%3E%3D0.39.0-a855f7?style=for-the-badge)
 ![License](https://img.shields.io/badge/license-MIT-f59e0b?style=for-the-badge)
 
 **mpv-anitheater** is a high-performance, cross-platform media player suite engineered specifically for **Anime, Asian dramas (K-Dramas), and Cinema lovers**. It features **built-in real-time subtitle translation into 16 languages**, **smart bilingual dual subtitles**, **9 GPU-accelerated GLSL upscaling profiles** (*ArtCNN, FSRCNNX, SSimSuperRes, Anime4K, AMD CAS*), **studio-grade 3D spatial audio** (*Dolby Atmos, DTS:X, BS2B*), an **interactive 6-band graphic equalizer**, **Volume Boost**, and a customized **UOSC glass interface**.
@@ -11,11 +11,11 @@
 
 ## 📑 Table of Contents
 
-1. [✨ Key Features (v1.0)](#-key-features-v10)
+1. [✨ Key Features (v1.1)](#-key-features-v11)
 2. [📥 How to Download MPV & Install This Build](#-how-to-download-mpv--install-this-build)
-   - [🪟 Windows Installation (Portable & Global)](#-windows-installation)
-   - [🍎 macOS Installation](#-macos-installation)
-   - [🐧 Linux Installation](#-linux-installation)
+   - [🪟 Windows Installation (Portable & Normal)](#-windows-installation)
+   - [🍎 macOS Installation (Portable & Normal)](#-macos-installation)
+   - [🐧 Linux Installation (Portable & Normal)](#-linux-installation)
 3. [🎨 Video & GLSL Shader Profiles](#-video--glsl-shader-profiles)
 4. [🎧 Spatial Audio, Channel Modes, Volume Boost & Equalizer](#-spatial-audio-channel-modes-volume-boost--equalizer)
 5. [💬 Subtitle Translation, Dual-Sub & Style Manager](#-subtitle-translation-dual-sub--style-manager)
@@ -25,14 +25,14 @@
 
 ---
 
-## ✨ Key Features (v1.0)
+## ✨ Key Features (v1.1)
 
 ### 💬 1. Real-Time Subtitle Translator & Smart Bilingual (Dual-Sub) Mode
-* **Automatic & 1-Click Translation:** Translates embedded (`.mkv`, `.mp4`) or external (`.ass`, `.srt`, `.vtt`) subtitle tracks into **16 languages** (*Spanish, English, Japanese, Korean, French, German, Italian, Portuguese, Chinese, Russian, Arabic, Hindi, Turkish, Polish, Dutch, Swedish*) with multi-threaded chunk concurrency.
-* **Smart Bilingual / Dual-Sub Engine:** Display two subtitle tracks simultaneously (**Original Language on Top + Translated Target Language on Bottom**).
+* **Non-Blocking Async Extraction & Translation:** Extracts embedded (`.mkv`, `.mp4`) or reads external (`.ass`, `.srt`, `.vtt`) text subtitles asynchronously without freezing playback, translating into **16 languages** (*Spanish, English, Japanese, Korean, French, German, Italian, Portuguese, Chinese, Russian, Arabic, Hindi, Turkish, Polish, Dutch, Swedish*) with multi-threaded chunk concurrency, **in-flight cancellation**, and **cache-bypass re-translation**.
+* **Smart Bilingual / Dual-Sub Engine:** Display two subtitle tracks simultaneously (**Original Language on Top + Translated Target Language on Bottom**) with cross-platform path normalization.
 * **On-the-Fly Secondary Track Translation:** If a video does not include subtitles in the language you want for the top track, select **Translate on the fly for Top Subtitle** to generate and display that language at the top (`secondary-sid`) without replacing your primary bottom subtitle.
-* **Full ASS Formatting Preservation:** Protects complex `.ass` override tags (`{\pos}`, `\N`, `\h`, vector drawings, and custom typesetting) during translation.
-* **Smart Forced-Track Filtering:** Automatically bypasses short "Signs & Songs" tracks to select and translate full dialogue tracks.
+* **Full ASS Formatting Preservation:** Protects complex `.ass` override tags (`{\pos}`, `\N`, `\h`, vector drawings, and custom typesetting) during translation, matching `.ass`/`.srt` output accurately.
+* **Smart Forced-Track & Bitmap Filtering:** Automatically bypasses short "Signs & Songs" tracks and warns cleanly on bitmap image tracks (PGS/VobSub/DVB) that cannot be text-translated.
 
 ### 🎨 2. Live Subtitle Style Customizer & User Profile Manager
 * **🚫 "Off Custom" (Native Video Style Mode):** Disables external style overrides (`sub-ass-override=no`) with a single click to render embedded fansub or Blu-ray subtitles exactly as authored.
@@ -57,8 +57,9 @@
 
 ### ⏱️ 5. Enhanced Timeline, Chapter Ranges, Auto-Skip & Interactive A-B Loop
 * **Color-Coded Chapter Ranges:** Distinct **Emerald Green** markers for *Openings (OP)* and **Vivid Purple** markers for *Endings (ED)* on the timeline.
-* **4 Intro/Ending Skip Modes:** Choose between *Manual (Tab Notification)*, *Auto-Skip Opening & Ending*, *Auto-Skip Opening Only*, or *Disabled*.
+* **4 Intro/Ending Skip Modes:** Choose between *Manual (ENTER Notification)*, *Auto-Skip Opening & Ending*, *Auto-Skip Opening Only*, or *Disabled*.
 * **Interactive A-B Segment Loop:** Press `l` (or use the control bar button) to set Point `A` and Point `B` with golden markers and a cyan segment highlight directly on the timeline.
+* **Playback History & Clean OS Storage Isolation:** Built-in **Historial de Reproducción** (`uosc/history` under Navigation) and clean separation of configuration (`~~/`), persistent state (`~~state/`), and runtime caches (`~~cache/`) across Portable and Normal installations.
 * **Visual Audio & Subtitle Delay Panels:** Fine-tune audio or subtitle synchronization (`+0.50s`, `+0.10s`, `0.00s Reset`, `-0.10s`, `-0.50s`) directly from the UI menus.
 * **In-Player Language Priority Configurator (`alang` / `slang`):** Build your preferred audio and subtitle language arrival queues via click-to-order badges (`[#1]`, `[#2]`, `[#3]`) or free-text input without editing `.conf` files manually.
 
@@ -66,21 +67,15 @@
 
 ## 📥 How to Download MPV & Install This Build
 
-This repository provides the complete, cross-platform configuration package (`portable_config`) alongside automated helper scripts for `FFmpeg`. Follow the steps below for your operating system.
+This repository (`mpv >= 0.39.0`) supports both **Modo Portable** (self-contained folder, zero impact on system config) and **Modo Normal** (native OS config/cache/state integration) across Windows, macOS, and Linux.
 
 ---
 
 ### 🪟 Windows Installation
 
-#### Step 1: Download the Official MPV Player Binary
-1. Go to the official Windows builds by **shinchiro** on SourceForge or GitHub:
-   * **Recommended Link:** [mpv-winbuild-cmake Releases (GitHub)](https://github.com/shinchiro/mpv-winbuild-cmake/releases) or [SourceForge Mirror](https://sourceforge.net/projects/mpv-player-windows/files/64bit/)
-2. Download the latest `mpv-x86_64-v3-*.7z` (for modern CPUs) or `mpv-x86_64-*.7z` archive.
-3. Extract the `.7z` archive into a folder of your choice (for example, `C:\Program Files\mpv\` or `D:\Apps\mpv\`) using [7-Zip](https://www.7-zip.org/) or WinRAR.
-
-#### Step 2: Install This Custom Build (`portable_config`)
-1. Download this repository (click **Code → Download ZIP** on GitHub, or clone it via Git).
-2. Copy the **`portable_config`** folder and **`descargar-ffmpeg.bat`** into the **same folder where `mpv.exe` is located**:
+#### Option A: Modo Portable (Recommended Standalone Setup)
+1. Download the latest Windows build by **shinchiro** (`mpv-x86_64-v3-*.7z` for modern CPUs or `mpv-x86_64-*.7z`) from [mpv-winbuild-cmake Releases (GitHub)](https://github.com/shinchiro/mpv-winbuild-cmake/releases) or [SourceForge Mirror](https://sourceforge.net/projects/mpv-player-windows/files/64bit/), and extract it with [7-Zip](https://www.7-zip.org/).
+2. Download or clone this repository and copy **`portable_config/`** and **`descargar-ffmpeg.bat`** into the **same folder where `mpv.exe` is located**:
    ```text
    📁 Your MPV Folder/
    ├── mpv.exe
@@ -93,72 +88,88 @@ This repository provides the complete, cross-platform configuration package (`po
        ├── 📁 scripts/
        └── 📁 shaders/
    ```
+3. Double-click **`descargar-ffmpeg.bat`** to place `ffmpeg.exe` inside `portable_config\` (skipped automatically if `ffmpeg` is already in your system `PATH`).
+4. Double-click **`mpv.exe`** (or run `installer\mpv-install.bat` as Administrator inside your MPV folder to associate video files).
 
-#### Step 3: Set Up FFmpeg (Required for Internal Subtitle Extraction)
-* To translate subtitles embedded inside `.mkv` or `.mp4` files, MPV needs `ffmpeg`.
-* Double-click **`descargar-ffmpeg.bat`**. It will check if `ffmpeg` is already installed on your PC; if not, it will automatically download a lightweight official `ffmpeg.exe` binary and place it inside `portable_config\`.
-
-#### Step 4: Launch & Enjoy!
-* Double-click **`mpv.exe`** (or run `installer\mpv-install.bat` as Administrator inside your MPV folder to associate video files with MPV).
+#### Option B: Modo Normal (`%APPDATA%\mpv\`)
+If you already have `mpv` installed globally (in `PATH`, via Winget, Scoop, Chocolatey, or file associations):
+1. Download or clone this repository.
+2. Double-click **`install-windows.bat`**.
+   * Creates an automatic backup if `%APPDATA%\mpv\` already exists.
+   * Installs configs, fonts, scripts, and shaders while **preserving your existing files in `script-opts\`**.
+   * Offers to download `ffmpeg.exe` directly into `%APPDATA%\mpv\` if not already available.
 
 ---
 
 ### 🍎 macOS Installation
 
-#### Step 1: Install MPV and FFmpeg via Homebrew
-Open **Terminal** and run:
+#### Step 1: Install Dependencies via Homebrew
+Open **Terminal** and install `mpv`, `ffmpeg`, `curl`, and `molten-vk`:
 ```bash
-brew install --cask mpv
-brew install ffmpeg
+brew install mpv ffmpeg curl molten-vk
 ```
-*(Alternatively, download the standalone `mpv.app` bundle from [mpv.io/installation](https://mpv.io/installation/)).*
+> [!NOTE]
+> **`mpv-anitheater`** automatically enables Vulkan (`gpu-api=vulkan`, which selects MoltenVK/`macvk`) on macOS (`[platform-darwin]`) so `vo=gpu-next` can execute compute GLSL shaders such as `ArtCNN_C4F32.glsl`. You can also pair it with the `mpv.app` bundle from [mpv.io/installation](https://mpv.io/installation/).
 
-#### Step 2: Install the Configuration Files
-Copy the contents of the `portable_config` folder into `~/.config/mpv/`:
+#### Step 2: Choose Your Execution Mode
+
+##### Option A: Modo Portable (Self-Contained Runner)
 ```bash
-# Clone the repository
 git clone https://github.com/zubzertata/mpv-anitheater.git
 cd mpv-anitheater
-
-# Create the MPV config directory and copy all files
-mkdir -p ~/.config/mpv
-cp -r portable_config/* ~/.config/mpv/
-
-# Ensure the ziggy helper binary has execution permissions
-chmod +x ~/.config/mpv/scripts/uosc/bin/ziggy-darwin
+chmod +x mpv-anitheater.sh
+./mpv-anitheater.sh "/path/to/your/video.mkv"
 ```
+*(Isolates `MPV_HOME`, shader cache, `watch_later`, translation cache, and playback history strictly inside `./portable_config/`.)*
+
+##### Option B: Modo Normal (`~/.config/mpv/`)
+```bash
+git clone https://github.com/zubzertata/mpv-anitheater.git
+cd mpv-anitheater
+chmod +x install-macos.sh
+./install-macos.sh
+```
+*(Automatically backs up `~/.config/mpv`, preserves existing `script-opts/`, sets execution bits and clears Gatekeeper quarantine on `ziggy-darwin`, and stores caches in `~/Library/Caches/io.mpv/`.)*
 
 ---
 
 ### 🐧 Linux Installation
 
-#### Step 1: Install MPV and FFmpeg
-Install `mpv`, `ffmpeg`, and `curl` using your distribution's package manager:
+#### Step 1: Install Dependencies (`mpv >= 0.39.0`)
+* **Arch Linux / CachyOS / Manjaro:**
+  ```bash
+  sudo pacman -S mpv ffmpeg curl noto-fonts-emoji
+  ```
 * **Ubuntu / Debian / Linux Mint:**
   ```bash
-  sudo apt update && sudo apt install mpv ffmpeg curl
-  ```
-* **Arch Linux / Manjaro:**
-  ```bash
-  sudo pacman -S mpv ffmpeg curl
+  sudo apt update && sudo apt install mpv ffmpeg curl fonts-noto-color-emoji
   ```
 * **Fedora:**
   ```bash
-  sudo dnf install mpv ffmpeg curl
+  sudo dnf install mpv ffmpeg curl google-noto-emoji-color-fonts
   ```
 
-#### Step 2: Install the Configuration Files
-Copy the contents of `portable_config` into `~/.config/mpv/`:
+#### Step 2: Choose Your Execution Mode
+
+##### Option A: Modo Portable (Zero-Installation / Isolated Cache & State)
 ```bash
 git clone https://github.com/zubzertata/mpv-anitheater.git
 cd mpv-anitheater
-
-mkdir -p ~/.config/mpv
-cp -r portable_config/* ~/.config/mpv/
-
-# Ensure the ziggy helper binary has execution permissions
-chmod +x ~/.config/mpv/scripts/uosc/bin/ziggy-linux
+chmod +x mpv-anitheater.sh
+./mpv-anitheater.sh "path/to/your/video.mkv"
 ```
+*(Exports `MPV_HOME`, `XDG_CACHE_HOME`, and `XDG_STATE_HOME` into `./portable_config/` so your system `~/.config/mpv/`, `~/.cache/mpv/`, and `~/.local/state/mpv/` remain completely untouched.)*
+
+##### Option B: Modo Normal (System Integration in `~/.config/mpv/`)
+```bash
+cd mpv-anitheater
+chmod +x install-linux.sh
+./install-linux.sh
+```
+*(Backs up any previous config, preserves existing files in `script-opts/`, sets `chmod +x` on `ziggy-linux`, and stores runtime cache/state cleanly in `~/.cache/mpv/` and `~/.local/state/mpv/`.)*
+
+> [!TIP]
+> **Using Flatpak (`io.mpv.Mpv`)?** Copy `portable_config/*` into `~/.var/app/io.mpv.Mpv/config/mpv/` and verify file permissions inside Flatpak.
 
 ---
 
@@ -171,11 +182,11 @@ Access these at any time via **Right-Click → 🎨 Perfil de Video** or by pres
 | **✨ Automático (Adaptativo)** | Dynamic selection based on content | Everyday mixed playback (Anime, Movies, TV) | Adaptive |
 | **🔋 Bajo Consumo** | `AMD_CAS.glsl` + `spline36` | Laptops, integrated GPUs, cool & quiet operation | Very Low |
 | **⚖️ Intermedio / Equilibrado** | `SSimSuperRes.glsl` + `KrigBilateral.glsl` | 1080p → 1440p/4K upscaling on mid-range GPUs | Medium |
-| **📺 Series, K-Drama & TV** | `Deband` + `KrigBilateral.glsl` + `AMD_CAS.glsl` | Streaming episodes with dark-scene banding | Low–Med |
-| **🌸 Anime Ligero** | `Anime4K_Fast_Restore.glsl` + `KrigBilateral.glsl` | 1080p Anime line restoration on modest GPUs | Low–Med |
-| **🔥 Anime Ultra** | `ArtCNN_C4F32.glsl` + `KrigBilateral.glsl` + `Deband` | Maximum neural line reconstruction for Anime | High |
-| **🎬 Cine & Películas Ultra** | `FSRCNNX_x2_16-0-4-1.glsl` + `KrigBilateral.glsl` | Live-action movies, Blu-ray Remuxes & 4K downscaling | High |
-| **💎 Estándar Limpio** | Pure `spline64` + `SSimDownscaler.glsl` | Reference-grade neutral scaling without sharpening | Low |
+| **📺 Series, K-Drama & TV** | `KrigBilateral.glsl` + `AMD_CAS.glsl` + `SSimDownscaler.glsl` + `Deband` | Streaming episodes with dark-scene banding | Low–Med |
+| **🌸 Anime Ligero** | `Anime4K_Fast_Restore.glsl` + `KrigBilateral.glsl` + `Deband` | 1080p Anime line restoration on modest GPUs | Low–Med |
+| **🔥 Anime Ultra** | `ArtCNN_C4F32.glsl` + `adaptive-sharpen-modern-1080p.glsl` + `SSimDownscaler.glsl` + `Deband` | Maximum neural line reconstruction for Anime | High |
+| **🎬 Cine & Películas Ultra** | `FSRCNNX_x2_16-0-4-1.glsl` + `KrigBilateral.glsl` + `SSimDownscaler.glsl` + `adaptive-sharpen-modern-1080p.glsl` | Live-action movies, Blu-ray Remuxes & 4K downscaling | High |
+| **💎 Estándar Limpio** | Pure `spline64` (0 shaders, `deband=no`) | Reference-grade neutral scaling without sharpening | Low |
 | **⚡ Modo Eco Extremo** | Hardware `bilinear` (0 shaders, `deband=no`) | Maximum battery life on unplugged laptops | Minimal |
 
 ---
@@ -217,6 +228,7 @@ Press **`T`** or **`c`** (or click the **💬 Subtitles** icon on the control ba
 | Shortcut | Action |
 | :--- | :--- |
 | **`Right-Click`** / **`TAB`** | Open **Master Control Menu** |
+| **`ENTER`** | **Skip Intro / Opening** (when prompt is active) |
 | **`T`** / **`c`** | Open **Unified Subtitles, Dual-Sub & Translation Menu** |
 | **`E`** | Open **Audio, Spatial Sound & 6-Band Equalizer Menu** |
 | **`V`** | Cycle **Volume Boost** (`Off` → `+4 dB` → `+8 dB` → `+12 dB` → `Auto DRC`) |
@@ -245,11 +257,16 @@ Press **`T`** or **`c`** (or click the **💬 Subtitles** icon on the control ba
 ## 📂 Repository Structure
 
 ```text
-├── descargar-ffmpeg.bat                 # Automated FFmpeg downloader for Windows
+├── .gitattributes                       # Normalized LF/CRLF line endings across OSes
+├── descargar-ffmpeg.bat                 # FFmpeg downloader for Windows (Portable & Normal)
 ├── descargar-ffmpeg.sh                  # FFmpeg verification & install helper for Linux/macOS
-├── README.md                            # Documentation & SEO guide
+├── install-windows.bat                  # Non-destructive Windows Normal Mode installer (%APPDATA%\mpv)
+├── install-linux.sh                     # Non-destructive Linux Normal Mode installer (~/.config/mpv)
+├── install-macos.sh                     # Non-destructive macOS Normal Mode installer (~/.config/mpv)
+├── mpv-anitheater.sh                    # Isolated Portable Mode launcher for Linux & macOS
+├── README.md                            # Multiplatform documentation & guide
 └── portable_config/                     # Cross-platform MPV configuration root
-    ├── mpv.conf                         # Core hardware decoding, audio/video & subtitle defaults
+    ├── mpv.conf                         # Core video/audio/subtitle defaults + platform profiles
     ├── input.conf                       # Custom keyboard & mouse bindings
     ├── fonts/                           # Bundled UI icon fonts & subtitle typography
     ├── script-opts/                     # Persistent configuration files for Lua modules
@@ -281,9 +298,7 @@ Press **`T`** or **`c`** (or click the **💬 Subtitles** icon on the control ba
         ├── KrigBilateral.glsl
         ├── SSimDownscaler.glsl
         ├── SSimSuperRes.glsl
-        ├── adaptive-sharpen-modern-film.glsl
-        ├── ambient_baked_0.glsl
-        └── ambient_baked_1.glsl
+        └── adaptive-sharpen-modern-1080p.glsl
 ```
 
 ---
@@ -291,7 +306,16 @@ Press **`T`** or **`c`** (or click the **💬 Subtitles** icon on the control ba
 ## 🔧 Troubleshooting & FAQ
 
 * **Subtitles inside `.mkv` files aren't translating automatically:**
-  Make sure `ffmpeg` is installed. On Windows, run `descargar-ffmpeg.bat` so `ffmpeg.exe` is placed inside `portable_config/`. On macOS/Linux, verify `ffmpeg -version` works in your terminal.
+  Make sure `ffmpeg` is installed. On Windows, run `descargar-ffmpeg.bat` (`portable_config\` for Portable, `%APPDATA%\mpv\` for Normal). On macOS/Linux, verify `ffmpeg -version` works in your terminal.
+* **Image-based subtitles (`hdmv_pgs_subtitle` / `vobsub` / `.sub`+`.idx`) are skipped:**
+  Text translation works with text subtitle formats (`.ass`, `.ssa`, `.srt`, `.vtt`). Bitmap subtitles embedded in Blu-ray or DVD rips are detected and skipped with a notification because they are raster images rather than text.
+* **macOS `ArtCNN_C4F32.glsl` compute shader errors or black screen:**
+  Ensure `molten-vk` is installed (`brew install molten-vk`). `[platform-darwin]` configures `gpu-api=vulkan` (selecting MoltenVK / `macvk`) so `vo=gpu-next` runs compute shaders over Metal.
+* **Where are caches and playback history stored in Normal vs Portable Mode?**
+  * **Portable Windows:** Self-contained inside `portable_config/` (`portable_config/cache/`, `portable_config/watch_later/`, `portable_config/uosc_history.json`).
+  * **Portable Linux/macOS (`./mpv-anitheater.sh`):** Isolated inside `./portable_config/cache/`, `./portable_config/watch_later/`, and `./portable_config/uosc_history.json`.
+  * **Normal Linux:** Config in `~/.config/mpv/`, state/history in `~/.local/state/mpv/`, cache in `~/.cache/mpv/`.
+  * **Normal macOS:** Config/state in `~/.config/mpv/`, shader & translation caches in `~/Library/Caches/io.mpv/`.
 * **Embedded Anime fansub styles look different from the original release:**
   Open the Subtitles menu (`T` or `c`) → **🎨 Estilo y Perfiles de Subtítulos** → select **🚫 Off Custom (Estilo Nativo del Video)**.
 * **High GPU usage on a laptop or integrated graphics:**
