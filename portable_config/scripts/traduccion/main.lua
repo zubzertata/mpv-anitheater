@@ -5,7 +5,11 @@ local options = {
     target_lang = "es",
     auto_translate = true,
     save_subtitles = true,
-    active_style = "signature"
+    active_style = "signature",
+    provider = "google",
+    deepl_api_key = "",
+    libretranslate_url = "http://127.0.0.1:5000/translate",
+    libretranslate_api_key = ""
 }
 
 local script_dir = mp.get_script_directory()
@@ -219,6 +223,10 @@ local function load_options()
             if k == "auto_translate" then options.auto_translate = (v == "yes") end
             if k == "save_subtitles" then options.save_subtitles = (v == "yes") end
             if k == "active_style" then options.active_style = v end
+            if k == "provider" and (v == "google" or v == "deepl" or v == "libretranslate") then options.provider = v end
+            if k == "deepl_api_key" then options.deepl_api_key = v end
+            if k == "libretranslate_url" and v ~= "" then options.libretranslate_url = v end
+            if k == "libretranslate_api_key" then options.libretranslate_api_key = v end
             if k and k:match("^live_") then
                 local prop = k:sub(6)
                 if prop == "size" or prop == "border_size" or prop == "shadow_offset" or prop == "spacing" or prop == "pos" or prop == "gauss" or prop == "blur" then
@@ -251,6 +259,16 @@ local function save_options()
         f:write("auto_translate=" .. (options.auto_translate and "yes" or "no") .. "\n")
         f:write("save_subtitles=" .. (options.save_subtitles and "yes" or "no") .. "\n")
         f:write("active_style="   .. (options.active_style or "signature") .. "\n")
+        f:write("provider="       .. (options.provider or "google") .. "\n")
+        if options.deepl_api_key and options.deepl_api_key ~= "" then
+            f:write("deepl_api_key=" .. options.deepl_api_key .. "\n")
+        end
+        if options.libretranslate_url and options.libretranslate_url ~= "" then
+            f:write("libretranslate_url=" .. options.libretranslate_url .. "\n")
+        end
+        if options.libretranslate_api_key and options.libretranslate_api_key ~= "" then
+            f:write("libretranslate_api_key=" .. options.libretranslate_api_key .. "\n")
+        end
         if options.active_style == "custom_live" then
             f:write("live_font="          .. tostring(current_style_state.font or "Hey Comic") .. "\n")
             f:write("live_size="          .. tostring(current_style_state.size or 40) .. "\n")
@@ -308,10 +326,10 @@ local function track_matches_lang(t, pref)
 
     if t.external and t["external-filename"] then
         local fn = t["external-filename"]:lower()
-        if fn:match("%." .. target_norm .. "%.ass$") or fn:match("%." .. target_norm .. "%.srt$")
-           or fn:match("%-" .. target_norm .. "%.ass$") or fn:match("%-" .. target_norm .. "%.srt$")
-           or fn:match("_" .. target_norm .. "%.ass$") or fn:match("_" .. target_norm .. "%.srt$")
-           or fn:match("%." .. pref:lower() .. "%.ass$") or fn:match("%." .. pref:lower() .. "%.srt$") then
+        if fn:match("%." .. target_norm .. "%.ass$") or fn:match("%." .. target_norm .. "%.srt$") or fn:match("%." .. target_norm .. "%.vtt$")
+           or fn:match("%-" .. target_norm .. "%.ass$") or fn:match("%-" .. target_norm .. "%.srt$") or fn:match("%-" .. target_norm .. "%.vtt$")
+           or fn:match("_" .. target_norm .. "%.ass$") or fn:match("_" .. target_norm .. "%.srt$") or fn:match("_" .. target_norm .. "%.vtt$")
+           or fn:match("%." .. pref:lower() .. "%.ass$") or fn:match("%." .. pref:lower() .. "%.srt$") or fn:match("%." .. pref:lower() .. "%.vtt$") then
             return true
         end
     end
@@ -377,13 +395,13 @@ local function get_best_source_track()
     return nil
 end
 
-local backend = require "backends.google"
+local translator = require "translator"
 local current_session = 0
 local is_translating = false
 local translate_timeout = nil
 
 local function new_session()
-    current_session = backend.new_session()
+    current_session = translator.new_session()
     if translate_timeout then
         translate_timeout:kill()
         translate_timeout = nil
@@ -401,18 +419,25 @@ local function translate_track(track, target_lang, as_secondary, dual_with_sourc
     local session_id = current_session
     local next_milestone = 25
     local mode_tag = as_secondary and " (Secundario Arriba)" or (dual_with_source and " (Modo Bilingüe)" or "")
-    msg.info("Starting translation: track " .. track.id .. " → " .. target_lang .. mode_tag .. " [Session " .. session_id .. "]")
+    msg.info("Starting translation: track " .. track.id .. " → " .. target_lang .. mode_tag .. " [Session " .. session_id .. ", provider=" .. tostring(options.provider) .. "]")
     notify("⏳ Traduciendo subtítulo a " .. target_lang:upper() .. mode_tag .. "...", 3)
 
     if translate_timeout then translate_timeout:kill() end
-    translate_timeout = mp.add_timeout(60, function()
+    translate_timeout = mp.add_timeout(90, function()
         if is_translating and current_session == session_id then
+            new_session()
             is_translating = false
             notify("⚠️ Traducción cancelada: tiempo límite superado", 4)
         end
     end)
 
-    local translator = require "translator"
+    local backend_cfg = {
+        provider = options.provider,
+        deepl_api_key = options.deepl_api_key,
+        libretranslate_url = options.libretranslate_url,
+        libretranslate_api_key = options.libretranslate_api_key,
+    }
+
     translator.start_translation(track, target_lang, function(success, result_path)
         if current_session ~= session_id then
             msg.info("Translation completed for obsolete session " .. session_id .. ", ignoring result")
@@ -479,7 +504,7 @@ local function translate_track(track, target_lang, as_secondary, dual_with_sourc
                 next_milestone = next_milestone + 25
             end
         end
-    end, force_retranslate)
+    end, force_retranslate, backend_cfg)
 end
 
 local function clear_cache()
@@ -488,7 +513,7 @@ local function clear_cache()
     local files = utils.readdir(cache_dir, "files")
     if files then
         for _, fname in ipairs(files) do
-            if fname:match("%.ass$") or fname:match("%.srt$") or fname:match("%.txt$") then
+            if fname:match("%.ass$") or fname:match("%.srt$") or fname:match("%.vtt$") or fname:match("%.txt$") or fname:match("%.json$") then
                 local full = utils.join_path(cache_dir, fname)
                 if os.remove(full) then count = count + 1 end
             end
@@ -497,15 +522,36 @@ local function clear_cache()
     notify("🗑 Caché limpiada (" .. count .. " archivos eliminados)", 3)
 end
 
--- Purge orphaned temporary files (mpv_tr_*.txt, *.src.ass) left by interrupted sessions
+-- Purge orphaned temporary files and enforce cache retention (30 days / max 200 files)
 local function cleanup_orphaned_temps()
     local cache_dir = get_traduccion_cache_dir()
     local files = utils.readdir(cache_dir, "files")
-    if files then
-        for _, fname in ipairs(files) do
-            if fname:match("^mpv_tr_.*%.txt$") or fname:match("%.src%.ass$") then
-                os.remove(utils.join_path(cache_dir, fname))
+    if not files then return end
+
+    local now = os.time()
+    local max_age = 30 * 86400
+    local max_files = 200
+    local cached_subs = {}
+
+    for _, fname in ipairs(files) do
+        local full = utils.join_path(cache_dir, fname)
+        if fname:match("^mpv_tr_.*%.txt$") or fname:match("^mpv_tr_.*%.json$") or fname:match("%.src%.ass$") then
+            os.remove(full)
+        elseif fname:match("%.ass$") or fname:match("%.srt$") or fname:match("%.vtt$") then
+            local info = utils.file_info(full)
+            local mtime = (info and info.mtime) or now
+            if (now - mtime) > max_age then
+                os.remove(full)
+            else
+                table.insert(cached_subs, { path = full, mtime = mtime })
             end
+        end
+    end
+
+    if #cached_subs > max_files then
+        table.sort(cached_subs, function(a, b) return a.mtime > b.mtime end)
+        for i = max_files + 1, #cached_subs do
+            os.remove(cached_subs[i].path)
         end
     end
 end
@@ -591,9 +637,9 @@ mp.register_event("file-loaded", function()
                 mp.commandv("sub-add", path, "select")
             end
 
-            -- Check next to video (.es.ass / .es.srt)
+            -- Check next to video (.es.ass / .es.srt / .es.vtt)
             if video_dir and video_dir ~= "" then
-                for _, ext in ipairs({"ass", "srt"}) do
+                for _, ext in ipairs({"ass", "srt", "vtt"}) do
                     local sub_on_disk = utils.join_path(video_dir, video_base .. "." .. options.target_lang .. "." .. ext)
                     local f = io.open(sub_on_disk, "rb")
                     if f then
@@ -605,10 +651,15 @@ mp.register_event("file-loaded", function()
                 end
             end
 
-            -- Check in cache (.es.ass / .es.srt)
+            -- Check in collision-free hashed cache (.ass / .srt / .vtt)
+            local resolved_video_path = video_path
+            if is_relative and video_dir and video_dir ~= "" and video_name and video_name ~= "" then
+                resolved_video_path = utils.join_path(video_dir, video_name)
+            end
+            local cache_stem = translator.get_cache_stem(video_dir, video_base, resolved_video_path)
             local cache_dir = get_traduccion_cache_dir()
-            for _, ext in ipairs({"ass", "srt"}) do
-                local sub_in_cache = utils.join_path(cache_dir, video_base .. "." .. options.target_lang .. "." .. ext)
+            for _, ext in ipairs({"ass", "srt", "vtt"}) do
+                local sub_in_cache = utils.join_path(cache_dir, cache_stem .. "." .. options.target_lang .. "." .. ext)
                 local fc = io.open(sub_in_cache, "rb")
                 if fc then
                     fc:close()
@@ -825,7 +876,7 @@ local function build_unified_subtitles_menu(force_open)
             if t.external and t["external-filename"] then
                 local fn = t["external-filename"]:lower()
                 local tgt = options.target_lang:lower()
-                if fn:find("%." .. tgt .. "%.ass$") or fn:find("%." .. tgt .. "%.srt$") or is_in_translation_cache(t["external-filename"]) then
+                if fn:find("%." .. tgt .. "%.ass$") or fn:find("%." .. tgt .. "%.srt$") or fn:find("%." .. tgt .. "%.vtt$") or is_in_translation_cache(t["external-filename"]) then
                     is_translated = true
                 end
             end
@@ -1024,6 +1075,53 @@ local function build_unified_subtitles_menu(force_open)
         title = "🌐 Idioma destino de traducción",
         hint = options.target_lang:upper(),
         items = lang_items
+    })
+
+    local provider_labels = {
+        google = "Google Translate",
+        deepl = "DeepL API",
+        libretranslate = "LibreTranslate"
+    }
+    local cur_prov = options.provider or "google"
+    local deepl_configured = (options.deepl_api_key and options.deepl_api_key ~= "")
+    table.insert(items, {
+        id = "sub_provider_menu",
+        title = "🔌 Motor de Traducción",
+        hint = provider_labels[cur_prov] or cur_prov,
+        items = {
+            {
+                title = (cur_prov == "google" and "● " or "○ ") .. "Google Translate (Sin clave)",
+                hint = "Predeterminado con timeouts y backoff",
+                active = (cur_prov == "google"),
+                value = "script-message sub_action set_provider:google",
+                keep_open = true
+            },
+            {
+                title = (cur_prov == "deepl" and "● " or "○ ") .. "DeepL API (Free / Pro)",
+                hint = deepl_configured and "API Key configurada" or "Requiere API Key",
+                active = (cur_prov == "deepl"),
+                value = "script-message sub_action set_provider:deepl",
+                keep_open = true
+            },
+            {
+                title = (cur_prov == "libretranslate" and "● " or "○ ") .. "LibreTranslate (Local / Servidor)",
+                hint = options.libretranslate_url or "http://127.0.0.1:5000/translate",
+                active = (cur_prov == "libretranslate"),
+                value = "script-message sub_action set_provider:libretranslate",
+                keep_open = true,
+                separator = true
+            },
+            {
+                title = "🔑 Configurar API Key de DeepL...",
+                hint = deepl_configured and "Configurada (clic para cambiar)" or "Sin configurar",
+                value = "script-message open-deepl-key-input"
+            },
+            {
+                title = "🌐 Configurar URL de LibreTranslate...",
+                hint = options.libretranslate_url or "http://127.0.0.1:5000/translate",
+                value = "script-message open-libretranslate-url-input"
+            },
+        }
     })
 
     table.insert(items, {
@@ -1388,6 +1486,18 @@ mp.register_script_message("sub_action", function(action)
         save_options()
         notify("🌐 Idioma destino: " .. lang:upper(), 2)
         build_unified_subtitles_menu(false)
+    elseif action:match("^set_provider:") then
+        local prov = action:match("^set_provider:(.+)$")
+        if prov == "google" or prov == "deepl" or prov == "libretranslate" then
+            options.provider = prov
+            save_options()
+            if prov == "deepl" and (not options.deepl_api_key or options.deepl_api_key == "") then
+                notify("⚠️ DeepL seleccionado: configura tu API Key en Motor de Traducción", 4)
+            else
+                notify("🔌 Motor de traducción: " .. prov, 2)
+            end
+            build_unified_subtitles_menu(false)
+        end
     elseif action == "toggle_auto" then
         options.auto_translate = not options.auto_translate
         save_options()
@@ -1414,7 +1524,7 @@ mp.register_script_message("sub_action", function(action)
                 if t.type == "sub" and t.external and t["external-filename"] then
                     local fn = t["external-filename"]:lower()
                     local tgt = options.target_lang:lower()
-                    if not fn:find("%." .. tgt .. "%.ass$") and not fn:find("%." .. tgt .. "%.srt$") and not is_in_translation_cache(t["external-filename"]) then
+                    if not fn:find("%." .. tgt .. "%.ass$") and not fn:find("%." .. tgt .. "%.srt$") and not fn:find("%." .. tgt .. "%.vtt$") and not is_in_translation_cache(t["external-filename"]) then
                         mp.commandv("set", "sid", t.id)
                         notify("↩ Subtítulo original restaurado", 2)
                         restored = true
@@ -1429,6 +1539,74 @@ mp.register_script_message("sub_action", function(action)
         clear_cache()
         build_unified_subtitles_menu(false)
     end
+end)
+
+mp.register_script_message("open-deepl-key-input", function()
+    local has_key = (options.deepl_api_key and options.deepl_api_key ~= "")
+    local json = utils.format_json({
+        type = "deepl_key_input",
+        title = "Configurar API Key de DeepL",
+        search_style = "palette",
+        search_debounce = "submit",
+        on_search = "script-message sub_set_deepl_key",
+        items = {
+            {
+                title = "🔑 Pega tu DeepL API Key arriba y pulsa ENTER",
+                hint = has_key and "Ya tienes una clave guardada" or "Las claves gratuitas terminan en :fx",
+                muted = true,
+                selectable = false,
+                separator = true
+            },
+            {title = "🗑️ Borrar API Key guardada", value = "script-message sub_set_deepl_key "},
+            {title = "↩ Volver al menú de Subtítulos", value = "script-message open-subtitles-menu"},
+        }
+    })
+    mp.commandv("script-message-to", "uosc", "open-menu", json)
+end)
+
+mp.register_script_message("sub_set_deepl_key", function(...)
+    local args = {...}
+    if #args > 0 and args[#args] == "{root}" then table.remove(args, #args) end
+    local key = table.concat(args, " "):gsub("%s*{root}$", ""):gsub("^%s*(.-)%s*$", "%1")
+    options.deepl_api_key = key
+    save_options()
+    notify(key ~= "" and "🔑 DeepL API Key guardada" or "🗑️ DeepL API Key eliminada", 3)
+    build_unified_subtitles_menu(true)
+end)
+
+mp.register_script_message("open-libretranslate-url-input", function()
+    local cur = options.libretranslate_url or "http://127.0.0.1:5000/translate"
+    local json = utils.format_json({
+        type = "libretranslate_url_input",
+        title = "Configurar URL de LibreTranslate",
+        search_style = "palette",
+        search_debounce = "submit",
+        on_search = "script-message sub_set_libretranslate_url",
+        items = {
+            {
+                title = "🌐 Escribe la URL del endpoint /translate y pulsa ENTER",
+                hint = "Actual: " .. cur,
+                muted = true,
+                selectable = false,
+                separator = true
+            },
+            {title = "Local predeterminada: http://127.0.0.1:5000/translate", value = "script-message sub_set_libretranslate_url http://127.0.0.1:5000/translate"},
+            {title = "↩ Volver al menú de Subtítulos", value = "script-message open-subtitles-menu"},
+        }
+    })
+    mp.commandv("script-message-to", "uosc", "open-menu", json)
+end)
+
+mp.register_script_message("sub_set_libretranslate_url", function(...)
+    local args = {...}
+    if #args > 0 and args[#args] == "{root}" then table.remove(args, #args) end
+    local url = table.concat(args, " "):gsub("%s*{root}$", ""):gsub("^%s*(.-)%s*$", "%1")
+    if url ~= "" then
+        options.libretranslate_url = url
+        save_options()
+        notify("🌐 URL LibreTranslate: " .. url, 3)
+    end
+    build_unified_subtitles_menu(true)
 end)
 
 mp.register_script_message("open-subtitles-menu", function() build_unified_subtitles_menu(true) end)

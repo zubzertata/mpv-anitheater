@@ -4,7 +4,7 @@ local utils = require "mp.utils"
 
 local M = {}
 
--- Incremented every time a new file loads, to discard stale callbacks
+-- Incremented every time a new file loads or translation cancels, to discard stale callbacks
 local current_session = 0
 
 -- Separator token that Google Translate never translates (Japanese corner brackets)
@@ -72,16 +72,34 @@ local function ensure_temp_dir()
     return temp_dir
 end
 
+local function split_http_response(stdout)
+    if not stdout or stdout == "" then return "", 0 end
+    local body, code_str = stdout:match("^(.*)\n(%d%d%d)%s*$")
+    if body then
+        return body, tonumber(code_str) or 0
+    end
+    local only_code = stdout:match("^(%d%d%d)%s*$")
+    if only_code then
+        return "", tonumber(only_code) or 0
+    end
+    return stdout, 0
+end
+
 -- Translate a list of text strings to target_lang.
--- session_id: pass the value returned by M.new_session() so callbacks from
---             old sessions are discarded automatically.
-function M.translate(texts, target_lang, callback, session_id, on_progress)
+-- session_id: pass the value returned by new_session() so stale callbacks are discarded.
+function M.translate(texts, target_lang, callback, session_id, on_progress, _cfg, is_session_active_fn)
     if #texts == 0 then
         callback(true, {})
         return
     end
 
     local my_session = session_id or current_session
+    local function active()
+        if is_session_active_fn then
+            return is_session_active_fn(my_session)
+        end
+        return current_session == my_session
+    end
 
     -- Split into chunks of 80 lines max (well within URL/POST limits)
     local chunks = chunk_lines(texts, 80)
@@ -89,8 +107,9 @@ function M.translate(texts, target_lang, callback, session_id, on_progress)
     local pending = #chunks
     local completed = 0
     local has_error = false
-    local max_retries = 2
-    local max_concurrent = 4
+    local max_retries = 3
+    local retry_delays = {2, 5, 10}
+    local max_concurrent = 3
     local next_chunk_idx = 1
 
     local temp_dir = ensure_temp_dir()
@@ -98,7 +117,7 @@ function M.translate(texts, target_lang, callback, session_id, on_progress)
 
     local send_chunk
     local function dispatch_next()
-        if current_session ~= my_session or has_error then return end
+        if not active() or has_error then return end
         if next_chunk_idx <= #chunks then
             local idx = next_chunk_idx
             next_chunk_idx = next_chunk_idx + 1
@@ -107,7 +126,7 @@ function M.translate(texts, target_lang, callback, session_id, on_progress)
     end
 
     send_chunk = function(i, retry_count)
-        if current_session ~= my_session or has_error then return end
+        if not active() or has_error then return end
 
         local chunk = chunks[i]
         local joined = table.concat(chunk, "\n" .. SEP .. "\n")
@@ -120,6 +139,9 @@ function M.translate(texts, target_lang, callback, session_id, on_progress)
 
         local args = {
             "curl", "-s",
+            "--connect-timeout", "8",
+            "--max-time", "20",
+            "-w", "\n%{http_code}",
             "-d", "client=gtx&sl=auto&tl=" .. target_lang .. "&dt=t&ie=UTF-8&oe=UTF-8",
             "--data-urlencode", "q@" .. temp_file,
             "https://translate.googleapis.com/translate_a/single"
@@ -134,22 +156,28 @@ function M.translate(texts, target_lang, callback, session_id, on_progress)
         }, function(success, res, err)
             os.remove(temp_file)
 
-            -- Discard if user opened a new file while we were waiting
-            if current_session ~= my_session then return end
-            if has_error then return end
+            if not active() or has_error then return end
 
-            local data = (success and res and res.status == 0) and utils.parse_json(res.stdout) or nil
+            local body, http_code = split_http_response(res and res.stdout or "")
+            local data = (success and res and res.status == 0 and http_code ~= 429 and (http_code == 0 or (http_code >= 200 and http_code < 300)))
+                and utils.parse_json(body) or nil
+
             if not data or not data[1] then
                 if retry_count < max_retries then
-                    msg.warn(string.format("Google Translate chunk %d failed (attempt %d/%d). Retrying in 2s...", i, retry_count + 1, max_retries + 1))
-                    mp.add_timeout(2, function()
-                        if current_session == my_session and not has_error then
+                    local delay = retry_delays[retry_count + 1] or 10
+                    if http_code == 429 then
+                        msg.warn(string.format("Google Translate rate-limited (HTTP 429) on chunk %d (attempt %d/%d). Waiting %ds...", i, retry_count + 1, max_retries + 1, delay))
+                    else
+                        msg.warn(string.format("Google Translate chunk %d failed (HTTP %d, attempt %d/%d). Retrying in %ds...", i, http_code, retry_count + 1, max_retries + 1, delay))
+                    end
+                    mp.add_timeout(delay, function()
+                        if active() and not has_error then
                             send_chunk(i, retry_count + 1)
                         end
                     end)
                     return
                 else
-                    msg.error("Google Translate request failed permanently (chunk " .. i .. "): " .. tostring(res and res.stderr or err))
+                    msg.error("Google Translate request failed permanently (chunk " .. i .. ", HTTP " .. tostring(http_code) .. "): " .. tostring(res and res.stderr or err))
                     has_error = true
                     callback(false)
                     return
@@ -195,7 +223,6 @@ function M.translate(texts, target_lang, callback, session_id, on_progress)
             end
 
             if pending == 0 then
-                -- Reconstruct in original order
                 local all_translated = {}
                 for j = 1, #chunks do
                     for _, t in ipairs(results[j] or {}) do
@@ -215,4 +242,3 @@ function M.translate(texts, target_lang, callback, session_id, on_progress)
 end
 
 return M
-

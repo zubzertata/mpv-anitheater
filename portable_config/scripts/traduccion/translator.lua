@@ -1,10 +1,58 @@
-local mp   = require "mp"
-local msg  = require "mp.msg"
-local utils = require "mp.utils"
-local backend = require "backends.google"
-local parser  = require "parser"
+local mp             = require "mp"
+local msg            = require "mp.msg"
+local utils          = require "mp.utils"
+local google         = require "backends.google"
+local deepl          = require "backends.deepl"
+local libretranslate = require "backends.libretranslate"
+local parser         = require "parser"
 
 local M = {}
+
+-- ─── Session management (unified across all backends) ─────────────────────────
+
+local current_session = 0
+
+function M.new_session()
+    current_session = current_session + 1
+    google.new_session()
+    return current_session
+end
+
+function M.is_session_active(id)
+    if id == nil then return true end
+    return id == current_session
+end
+
+-- ─── Deterministic pure-Lua hash for collision-free cache filenames ───────────
+
+local function short_hash(str)
+    local h = 5381
+    for i = 1, #str do
+        h = (h * 33 + str:byte(i)) % 4294967296
+    end
+    return string.format("%08x", h)
+end
+
+local function normalize_for_hash(p)
+    if not p or type(p) ~= "string" then return "" end
+    local norm = p:gsub("\\", "/"):gsub("/+$", "")
+    if package.config:sub(1, 1) == "\\" then
+        norm = norm:lower()
+    end
+    return norm
+end
+
+function M.get_cache_stem(video_dir, video_base, resolved_video_path)
+    local size_str = "0"
+    if resolved_video_path and resolved_video_path ~= "" and not resolved_video_path:match("^%a+://") then
+        local info = utils.file_info(resolved_video_path)
+        if info and info.size then
+            size_str = tostring(info.size)
+        end
+    end
+    local key = normalize_for_hash(video_dir or "") .. "|" .. (video_base or "") .. "|" .. size_str
+    return (video_base or "video") .. "_" .. short_hash(key)
+end
 
 -- ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -139,12 +187,28 @@ local function is_valid_sub_file(path)
     if not data or data == "" or data:find("%z") ~= nil then return false end
     local is_ass = data:find("%[Events%]") and data:find("Dialogue:")
     local is_srt = data:find("%d%d:%d%d:%d%d[,.]%d%d%d %-%-> ")
-    return (is_ass or is_srt) ~= nil
+    local is_vtt = data:match("^WEBVTT") or data:find("%d%d:%d%d%.%d%d%d %-%-> ")
+    return (is_ass or is_srt or is_vtt) ~= nil
+end
+
+local function select_backend(backend_cfg)
+    local provider = (backend_cfg and backend_cfg.provider or "google"):lower()
+    if provider == "deepl" then
+        if backend_cfg and backend_cfg.deepl_api_key and backend_cfg.deepl_api_key ~= "" then
+            return deepl, "deepl"
+        end
+        mp.commandv("script-message-to", "uosc", "dynamic-island-message",
+            "⚠️ DeepL sin API Key: usando Google Translate", "4")
+        return google, "google"
+    elseif provider == "libretranslate" then
+        return libretranslate, "libretranslate"
+    end
+    return google, "google"
 end
 
 -- ─── Main translation entry-point ─────────────────────────────────────────────
 
-function M.start_translation(track, target_lang, callback, session_id, save_subtitles, on_progress, force_retranslate)
+function M.start_translation(track, target_lang, callback, session_id, save_subtitles, on_progress, force_retranslate, backend_cfg)
     if not track then callback(false); return end
 
     if not track.external and track.codec and bitmap_codecs[track.codec:lower()] then
@@ -171,16 +235,23 @@ function M.start_translation(track, target_lang, callback, session_id, save_subt
         end
     end
 
+    local resolved_video_path = video_path
+    if is_relative and video_dir and video_dir ~= "" and video_name and video_name ~= "" then
+        resolved_video_path = utils.join_path(video_dir, video_name)
+    end
+
     local video_base = video_name:match("(.+)%..+$") or video_name
+    local cache_stem = M.get_cache_stem(video_dir, video_base, resolved_video_path)
     local is_network = video_path:find("^https?://") ~= nil
 
     local cache_dir = get_cache_dir()
     local save_to_disk = (save_subtitles ~= false)
+    local exts = {"ass", "srt", "vtt"}
 
     if not force_retranslate then
-        -- Check if valid translated subtitle ALREADY exists on disk next to video (.ass or .srt)
+        -- Check if valid translated subtitle ALREADY exists on disk next to video (.ass / .srt / .vtt)
         if save_to_disk and not is_network and video_dir and video_dir ~= "" then
-            for _, ext in ipairs({"ass", "srt"}) do
+            for _, ext in ipairs(exts) do
                 local disk_candidate = utils.join_path(video_dir, video_base .. "." .. target_lang .. "." .. ext)
                 if is_valid_sub_file(disk_candidate) then
                     msg.info("Translated subtitle already exists next to video: " .. disk_candidate)
@@ -190,9 +261,9 @@ function M.start_translation(track, target_lang, callback, session_id, save_subt
             end
         end
 
-        -- Check if valid translated subtitle ALREADY exists in cache (.ass or .srt)
-        for _, ext in ipairs({"ass", "srt"}) do
-            local cache_candidate = utils.join_path(cache_dir, video_base .. "." .. target_lang .. "." .. ext)
+        -- Check collision-free hashed cache filename (.ass / .srt / .vtt)
+        for _, ext in ipairs(exts) do
+            local cache_candidate = utils.join_path(cache_dir, cache_stem .. "." .. target_lang .. "." .. ext)
             if is_valid_sub_file(cache_candidate) then
                 msg.info("Translated subtitle already exists in cache: " .. cache_candidate)
                 callback(true, cache_candidate)
@@ -200,7 +271,7 @@ function M.start_translation(track, target_lang, callback, session_id, save_subt
             end
         end
 
-        -- Check legacy patterns (e.g. video_base_ja-es.ass or video_base_un-es.ass) with escaped metacharacters
+        -- Check legacy patterns (e.g. video_base_ja-es.ass) with escaped metacharacters
         local safe_base = escape_lua_pattern(video_base)
         local safe_lang = escape_lua_pattern(target_lang)
         local legacy_ass = "^" .. safe_base .. "_%a%a%-" .. safe_lang .. "%.ass$"
@@ -222,8 +293,10 @@ function M.start_translation(track, target_lang, callback, session_id, save_subt
         end
     end
 
+    local active_backend, active_provider_name = select_backend(backend_cfg)
+
     local function continue_after_extract(src_path)
-        if session_id and not backend.is_session_active(session_id) then
+        if session_id and not M.is_session_active(session_id) then
             if not track.external then os.remove(src_path) end
             return
         end
@@ -257,25 +330,26 @@ function M.start_translation(track, target_lang, callback, session_id, save_subt
             return
         end
 
-        local out_ext  = (format == "srt") and "srt" or "ass"
-        local out_name = video_base .. "." .. target_lang .. "." .. out_ext
+        local out_ext = (format == "vtt") and "vtt" or ((format == "srt") and "srt" or "ass")
+        local disk_out_name  = video_base .. "." .. target_lang .. "." .. out_ext
+        local cache_out_name = cache_stem .. "." .. target_lang .. "." .. out_ext
         local target_disk_path = nil
         if save_to_disk and not is_network and video_dir and video_dir ~= "" then
-            target_disk_path = utils.join_path(video_dir, out_name)
+            target_disk_path = utils.join_path(video_dir, disk_out_name)
         end
-        local target_cache_path = utils.join_path(cache_dir, out_name)
+        local target_cache_path = utils.join_path(cache_dir, cache_out_name)
         local final_out_path = target_disk_path or target_cache_path
 
+        msg.info("Translating " .. #texts .. " lines via provider=" .. active_provider_name .. " -> " .. target_lang)
+
         -- ── Translate ─────────────────────────────────────────────────────────
-        backend.translate(texts, target_lang, function(success, translated)
+        active_backend.translate(texts, target_lang, function(success, translated)
             if not success then
-                -- Clean up extracted source if it was temporary
                 if not track.external then os.remove(src_path) end
                 callback(false)
                 return
             end
 
-            -- Reconstruct blocks with translated text
             for k, translated_text in ipairs(translated) do
                 local orig_idx = indices[k]
                 if orig_idx then
@@ -283,17 +357,15 @@ function M.start_translation(track, target_lang, callback, session_id, save_subt
                 end
             end
 
-            -- Write output; if writing next to the video fails, fall back to cache
             local ok = parser.write_file(blocks, format, final_out_path)
             if not ok then
-                local fallback = utils.join_path(cache_dir, out_name)
+                local fallback = utils.join_path(cache_dir, cache_out_name)
                 msg.warn("Cannot write to video folder. Saving to cache: " .. fallback)
                 mp.osd_message("Sin permiso para escribir junto al vídeo. Guardando en caché.", 5)
                 ok = parser.write_file(blocks, format, fallback)
                 if ok then final_out_path = fallback end
             end
 
-            -- Clean up temporary extracted source
             if not track.external then os.remove(src_path) end
 
             if ok then
@@ -302,15 +374,10 @@ function M.start_translation(track, target_lang, callback, session_id, save_subt
                 msg.error("Failed to write translated subtitle to any location")
                 callback(false)
             end
-        end, session_id, on_progress)
+        end, session_id, on_progress, backend_cfg, M.is_session_active)
     end
 
     -- ── Extract subtitle if it is embedded ───────────────────────────────────
-    local resolved_video_path = video_path
-    if is_relative and video_dir and video_dir ~= "" and video_name and video_name ~= "" then
-        resolved_video_path = utils.join_path(video_dir, video_name)
-    end
-
     if track.external then
         continue_after_extract(track["external-filename"])
     else
@@ -327,9 +394,9 @@ function M.start_translation(track, target_lang, callback, session_id, save_subt
             callback(false)
             return
         end
-        local src_path = utils.join_path(cache_dir, video_base .. "_track" .. track.id .. ".src.ass")
+        local src_path = utils.join_path(cache_dir, cache_stem .. "_track" .. track.id .. ".src.ass")
         extract_subtitle_async(resolved_video_path, track["ff-index"], src_path, function(ext_ok)
-            if session_id and not backend.is_session_active(session_id) then
+            if session_id and not M.is_session_active(session_id) then
                 os.remove(src_path)
                 return
             end
@@ -344,5 +411,3 @@ function M.start_translation(track, target_lang, callback, session_id, save_subt
 end
 
 return M
-
-
