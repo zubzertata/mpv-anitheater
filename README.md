@@ -1,6 +1,6 @@
-# 🎬 mpv-anitheater v1.1 — Anime, K-Drama & Cinema Media Suite (Auto Translator, Dual-Subs, GLSL Shaders & 3D Spatial Audio)
+# 🎬 mpv-anitheater v1.2 — Anime, K-Drama & Cinema Media Suite (Auto Translator, Dual-Subs, GLSL Shaders & 3D Spatial Audio)
 
-![Version](https://img.shields.io/badge/release-v1.1.0-00d4ff?style=for-the-badge)
+![Version](https://img.shields.io/badge/release-v1.2.0-00d4ff?style=for-the-badge)
 ![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-22c55e?style=for-the-badge)
 ![MPV](https://img.shields.io/badge/mpv-%3E%3D0.39.0-a855f7?style=for-the-badge)
 ![License](https://img.shields.io/badge/license-MIT-f59e0b?style=for-the-badge)
@@ -11,7 +11,7 @@
 
 ## 📑 Table of Contents
 
-1. [✨ Key Features (v1.1)](#-key-features-v11)
+1. [✨ Key Features (v1.2)](#-key-features-v12)
 2. [📥 How to Download MPV & Install This Build](#-how-to-download-mpv--install-this-build)
    - [🪟 Windows Installation (Portable & Normal)](#-windows-installation)
    - [🍎 macOS Installation (Portable & Normal)](#-macos-installation)
@@ -25,13 +25,14 @@
 
 ---
 
-## ✨ Key Features (v1.1)
+## ✨ Key Features (v1.2)
 
 ### 💬 1. Real-Time Subtitle Translator & Smart Bilingual (Dual-Sub) Mode
-* **Non-Blocking Async Extraction & Translation:** Extracts embedded (`.mkv`, `.mp4`) or reads external (`.ass`, `.srt`, `.vtt`) text subtitles asynchronously without freezing playback, translating into **16 languages** (*Spanish, English, Japanese, Korean, French, German, Italian, Portuguese, Chinese, Russian, Arabic, Hindi, Turkish, Polish, Dutch, Swedish*) with multi-threaded chunk concurrency, **in-flight cancellation**, and **cache-bypass re-translation**.
+* **Multi-Provider Async Engine (Google, DeepL & LibreTranslate):** Extracts embedded (`.mkv`, `.mp4`) or reads external (`.ass`, `.srt`, `.vtt`) text subtitles asynchronously without freezing playback, supporting **Google Translate** (default, with timeouts & HTTP 429 backoff), **DeepL API** (Free/Pro), and self-hosted **LibreTranslate** across **16 languages**, with in-flight cancellation and cache-bypass re-translation.
+* **Collision-Free Hashed Cache & Auto-Pruning:** Prevents collisions across episodes sharing filenames (e.g. `Season 1/01.mkv` vs `Season 2/01.mkv`) and automatically prunes cached files older than 30 days (max 200 entries).
+* **Full ASS, SRT & WebVTT Tag Preservation:** Protects `.ass` override tags (`{\pos}`, `\N`, `\h`), skips `.ass` vector drawings (`\p1`–`\p9`) untouched, parses WebVTT `WEBVTT`/`NOTE`/`STYLE`/`REGION` headers safely, and preserves HTML/WebVTT inline tags (`<i>`, `<b>`, `<font>`) during translation.
 * **Smart Bilingual / Dual-Sub Engine:** Display two subtitle tracks simultaneously (**Original Language on Top + Translated Target Language on Bottom**) with cross-platform path normalization.
 * **On-the-Fly Secondary Track Translation:** If a video does not include subtitles in the language you want for the top track, select **Translate on the fly for Top Subtitle** to generate and display that language at the top (`secondary-sid`) without replacing your primary bottom subtitle.
-* **Full ASS Formatting Preservation:** Protects complex `.ass` override tags (`{\pos}`, `\N`, `\h`, vector drawings, and custom typesetting) during translation, matching `.ass`/`.srt` output accurately.
 * **Smart Forced-Track & Bitmap Filtering:** Automatically bypasses short "Signs & Songs" tracks and warns cleanly on bitmap image tracks (PGS/VobSub/DVB) that cannot be text-translated.
 
 ### 🎨 2. Live Subtitle Style Customizer & User Profile Manager
@@ -44,22 +45,25 @@
   * *✨ K-Drama / Comfort Reading* (Clean rounded sans-serif typography)
 * **Custom User Profiles:** Tweak font size, text color (*White, Cinema Yellow, Cyan, Green*), border/opaque box style, font family, and vertical screen position in real time, then **save your own named profiles** (e.g., *My Anime*, *Night Movies*, *Sitcoms*) persisted in `sub_profiles.json`.
 
-### 🖥️ 3. 9 GPU-Accelerated GLSL Video Profiles & Heuristic Classifier
-* **Automatic Content Classifier:** Inspects track metadata, chapter titles, container signatures, aspect ratios, and frame rates to automatically apply the optimal video pipeline for Anime, Cinema, TV Series, or K-Dramas.
-* **9 Selectable Shader Profiles:** From battery-saving laptop modes (*AMD Contrast Adaptive Sharpening*, *Modo Eco*) to ultra-high-definition neural upscalers (*ArtCNN C4F32*, *FSRCNNX*, *SSimSuperRes*, *KrigBilateral*, *Anime4K Fast Restore*).
+### 🖥️ 3. 9 GPU-Accelerated GLSL Video Profiles, Resolution-Aware Scaling & Image Controls
+* **3-Way Automatic Content Classifier:** Evaluates release tags, subtitle codecs, audio channels/languages, chapter structure, and aspect ratio to route content automatically to **Anime**, **Series/K-Drama**, or **Cinema**.
+* **Resolution-Aware Upscaling:** Automatically skips heavy 2× upscalers (`ArtCNN_C4F32.glsl`, `FSRCNNX_x2_16-0-4-1.glsl`, `SSimSuperRes.glsl`) when playback height already matches or exceeds display height (e.g. 4K on a 1080p/1440p monitor), saving GPU load and battery.
+* **Smooth Motion, HDR Passthrough & Image Controls:** Toggle **24 fps interpolation** (`display-resample` + `oversample`), optional native **HDR Passthrough** (`target-colorspace-hint`), and live brightness/contrast/saturation/gamma/rotation/zoom controls from **🖼️ Imagen, Smooth Motion & HDR**.
+* **Organized High-Bit-Depth Screenshots:** Captures PNG screenshots directly to `~/Pictures/mpv-anitheater` with clean `%F-%p` filenames.
 * **Ambient Crop & Glow Engine:** Crops ultrawide black bars (`autocrop`) or adds a soft ambient light glow around letterboxed content, persisting seamlessly across playlist episodes.
 
 ### 🎧 4. Studio Audio Suite: Virtual Surround, 6-Band EQ & Volume Boost
 * **8 Spatial Audio Modes:** *Standard Direct*, *Dolby Atmos Virtual Surround*, *Dolby Voice 3D Dialogue*, *DTS:X / Neural:X Spatial*, *Binaural Pro (BS2B Headphones)*, *Expanded Stereo (Music/Live)*, *Night Mode (Smart DRC)*, and *HDMI/Optical Bitstream Passthrough*.
 * **7 Channel Layouts:** Switch instantly between *Auto-Safe*, *Mono (1.0)*, *Stereo (2.0)*, *Stereo 2.1 (LFE)*, *Quadraphonic (4.0)*, *Surround 5.1*, and *Surround 7.1*.
 * **5-Level Volume Boost (`+4 dB` to `+12 dB` & `Auto DRC`):** Compensates for quiet multi-channel movies or low-volume tracks using anti-clipping soft limiters (`alimiter`) and dynamic normalization (`dynaudnorm`), complete with live badge indicators (`+4`, `+8`, `+12`, `DRC`) on the control bar.
-* **Interactive 6-Band Graphic Equalizer:** Drag the visual fader knobs (`64 Hz`, `250 Hz`, `1 kHz`, `2.5 kHz`, `6 kHz`, `14 kHz`) directly with your mouse, scroll with the mouse wheel, or choose from 6 acoustic presets.
+* **Interactive 6-Band Graphic Equalizer (with Auto Anti-Clipping):** Drag the visual fader knobs (`64 Hz`, `250 Hz`, `1 kHz`, `2.5 kHz`, `6 kHz`, `14 kHz`) directly with your mouse, scroll with the mouse wheel, or choose from 6 acoustic presets; positive EQ gain automatically engages `alimiter=limit=0.98`.
 
-### ⏱️ 5. Enhanced Timeline, Chapter Ranges, Auto-Skip & Interactive A-B Loop
+### ⏱️ 5. Enhanced Timeline, Chapter/AniSkip, History & System Diagnostics
 * **Color-Coded Chapter Ranges:** Distinct **Emerald Green** markers for *Openings (OP)* and **Vivid Purple** markers for *Endings (ED)* on the timeline.
-* **4 Intro/Ending Skip Modes:** Choose between *Manual (ENTER Notification)*, *Auto-Skip Opening & Ending*, *Auto-Skip Opening Only*, or *Disabled*.
-* **Interactive A-B Segment Loop:** Press `l` (or use the control bar button) to set Point `A` and Point `B` with golden markers and a cyan segment highlight directly on the timeline.
-* **Playback History & Clean OS Storage Isolation:** Built-in **Historial de Reproducción** (`uosc/history` under Navigation) and clean separation of configuration (`~~/`), persistent state (`~~state/`), and runtime caches (`~~cache/`) across Portable and Normal installations.
+* **4 Intro/Ending Skip Modes + Last-ED Next Episode & Optional AniSkip:** Supports *Manual (ENTER)*, *Auto-Skip OP & ED*, *Auto-Skip OP Only*, *Disabled*, automatic next-episode advance on final ED chapters, fixed `+85s` quick skip (`Shift + Enter`), and optional **AniSkip** lookup (cached locally) for files without chapters.
+* **Decoupled UI Architecture (`anitheater-ui.lua`):** Keeps all custom menus, controls customizer, watch history, and diagnostics cleanly separated from `uosc` core.
+* **Enhanced Watch History & Clipboard URL Play:** Stores timestamps, relative age, missing-file flags, **Continue last video**, missing-entry pruning, and quick **Paste & Play URL (`Ctrl + V`, `yt-dlp` optional)**.
+* **Built-In System Diagnostics (`🩺 Diagnóstico del Sistema`):** One-click check for `mpv`, `vo`/`gpu-api`/`hwdec`, `ffmpeg`, `curl`, `yt-dlp`, active translation backend, and resolved `~~/` / `~~cache/` / `~~state/` paths.
 * **Visual Audio & Subtitle Delay Panels:** Fine-tune audio or subtitle synchronization (`+0.50s`, `+0.10s`, `0.00s Reset`, `-0.10s`, `-0.50s`) directly from the UI menus.
 * **In-Player Language Priority Configurator (`alang` / `slang`):** Build your preferred audio and subtitle language arrival queues via click-to-order badges (`[#1]`, `[#2]`, `[#3]`) or free-text input without editing `.conf` files manually.
 
@@ -228,7 +232,9 @@ Press **`T`** or **`c`** (or click the **💬 Subtitles** icon on the control ba
 | Shortcut | Action |
 | :--- | :--- |
 | **`Right-Click`** / **`TAB`** | Open **Master Control Menu** |
-| **`ENTER`** | **Skip Intro / Opening** (when prompt is active) |
+| **`ENTER`** | **Skip Intro / Opening / Ending** (when prompt is active) |
+| **`Shift + ENTER`** | **Quick Fixed Skip (`+85s`)** for videos without chapters |
+| **`Ctrl + V`** | **Paste & Play URL / Path** (supports `yt-dlp` streams) |
 | **`T`** / **`c`** | Open **Unified Subtitles, Dual-Sub & Translation Menu** |
 | **`E`** | Open **Audio, Spatial Sound & 6-Band Equalizer Menu** |
 | **`V`** | Cycle **Volume Boost** (`Off` → `+4 dB` → `+8 dB` → `+12 dB` → `Auto DRC`) |
@@ -278,18 +284,22 @@ Press **`T`** or **`c`** (or click the **💬 Subtitles** icon on the control ba
     │   └── uosc_controls.conf
     ├── scripts/
     │   ├── ambient-manager.lua          # Dynamic Ambient Crop & letterbox glow manager
+    │   ├── anitheater-ui.lua            # Decoupled menus, EQ UI, history & system diagnostics
     │   ├── autocrop.lua                 # Automatic black-bar detection
     │   ├── autoload.lua                 # Automatic folder episode playlist loader
-    │   ├── controller.lua               # Video/Audio/EQ/Boost/Language priority engine
-    │   ├── skip_intro.lua               # Opening/Ending chapter detector & auto-skipper
+    │   ├── controller.lua               # Smart classifier, video/audio/EQ/HDR/image engine
+    │   ├── skip_intro.lua               # OP/ED detector, last-ED next, +85s skip & AniSkip
     │   ├── thumbfast.lua                # High-speed on-the-fly timeline thumbnail generator
-    │   ├── window_border.lua            # Native Windows 11 DWM rounded corners integration
-    │   ├── traduccion/                  # Multi-threaded subtitle extraction & translation engine
+    │   ├── window_border.lua            # Windows 11 DWM rounded corners & macOS dark titlebar
+    │   ├── traduccion/                  # Multi-provider async subtitle translation engine
     │   │   ├── main.lua
-    │   │   ├── parser.lua
-    │   │   ├── translator.lua
-    │   │   └── backends/google.lua
-    │   └── uosc/                        # Customized UOSC interface with EQ sliders & A-B timeline
+    │   │   ├── parser.lua               # ASS (vector-safe), SRT & WebVTT tag-preserving parser
+    │   │   ├── translator.lua           # Hashed cache, unified sessions & backend dispatcher
+    │   │   └── backends/
+    │   │       ├── google.lua           # Google Translate (timeouts & 429 backoff)
+    │   │       ├── deepl.lua            # DeepL API (Free/Pro)
+    │   │       └── libretranslate.lua   # LibreTranslate (local/self-hosted)
+    │   └── uosc/                        # Slimmed UOSC core with EQ sliders & A-B timeline
     └── shaders/                         # Curated GLSL GPU shaders
         ├── AMD_CAS.glsl
         ├── Anime4K_Fast_Restore.glsl
